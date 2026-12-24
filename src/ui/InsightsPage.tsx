@@ -18,7 +18,7 @@ export function InsightsPage({ month: asked }: { month: string }) {
   const [past, setPast] = useState<{ changes: { month: string; amount: number }[]; age: number | null } | null>(null);
   useEffect(() => {
     let isCurrent = true;
-    void Promise.all([engine.listMonthlyChanges(), engine.listFlows()]).then(([changes, flows]) => {
+    void Promise.all([engine.listMonthlyChanges(today), engine.listFlows()]).then(([changes, flows]) => {
       if (isCurrent) setPast({ changes, age: ageOfMoney(flows.filter(f => f.date <= today)) });
     });
     return () => {

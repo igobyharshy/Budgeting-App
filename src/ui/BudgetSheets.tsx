@@ -9,7 +9,7 @@ import { inr, monthLabel, paiseToText, textToPaise, textToSigned } from './forma
 import { CATEGORY_ICON_NAMES, CATEGORY_ICONS, CategoryIcon, Icon } from './Icon';
 import { CategoryOptions, Choice, Confirm, MoneyField, SelectField, SwitchRow, TextField } from './parts';
 import { Sheet } from './Sheet';
-import { useStore } from './store';
+import { useMonth, useStore } from './store';
 
 /** Gives Ready to assign away in one go: by hand, or starting from a suggestion. */
 export function AssignSheet({ month, onClose }: { month: BudgetMonth; onClose: () => void }) {
@@ -303,7 +303,9 @@ const monthsBetween = (from: string, to: string) => {
 
 /** Adds a category, or edits one. */
 export function CategorySheet({ category, groupId, onClose, onRemoved }: { category?: Category; groupId?: string; onClose: () => void; onRemoved?: () => void }) {
-  const { groups, categories, change, bills } = useStore();
+  const { groups, categories, change, bills, today } = useStore();
+  const month = useMonth(today.slice(0, 7));
+  const holds = month && category ? (allCategories(month).find(c => c.id === category.id)?.balance ?? 0) : 0;
   const [name, setName] = useState(category?.name ?? '');
   const [group, setGroup] = useState(category?.groupId ?? groupId ?? groups[0]?.id ?? '');
   const [look, setLook] = useState(category ? { icon: category.icon, hue: category.hue } : null);
@@ -374,7 +376,7 @@ export function CategorySheet({ category, groupId, onClose, onRemoved }: { categ
             </label>
           ))}
         </fieldset>
-        {category && <SwitchRow label="Hide this category" detail="Keeps its history and leaves it out of lists and plans" checked={hidden} onChange={setHidden} />}
+        {category && <SwitchRow label="Hide this category" detail={hidden && holds !== 0 ? `It still has ${inr(holds)} in it. Move that first, or it is easy to forget.` : 'Keeps its history and leaves it out of lists and plans'} checked={hidden} onChange={setHidden} />}
         <div className="sheet-actions">
           {category ? (
             <button type="button" className="button text danger" onClick={() => void engine.categoryIsUsed(category.id).then(isUsed => setRemoving({ isUsed }))}><Icon name="remove" />Delete</button>

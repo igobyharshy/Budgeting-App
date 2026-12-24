@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { billFor } from '../budget/match';
 import { pickCategory } from '../budget/pick';
 import { allCategories } from '../budget/plan';
 import * as engine from '../engine';
-import type { BudgetMonth, NewAccountInput } from '../engine';
+import type { Bill, BudgetMonth, NewAccountInput } from '../engine';
 import { parseLog } from '../parser/parse';
 import { entryFromMessage, readBankMessage } from '../parser/sms';
 import type { AccountReading, Entry, NewAccount, ParsedLog } from '../parser/types';
 import { fieldsFromEntry, otherParty, problemsIn, takesCategory, toDraft } from './draft';
 import type { Fields } from './draft';
 import { AccountChips, EntryFields, WhenChips } from './EntryFields';
-import { dayLabel, inr, textToPaise } from './format';
+import { dayLabel, dueLabel, inr, textToPaise } from './format';
 import { SentenceField } from './SentenceField';
 import type { SentenceHandle } from './SentenceField';
 import { useMonth, useStore } from './store';
@@ -53,7 +54,7 @@ function leftAfter(fields: Fields[], index: number, month: BudgetMonth | null, i
 }
 
 export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Props) {
-  const { accounts: everyAccount, categories, habits, today, run, notify } = useStore();
+  const { accounts: everyAccount, bills, categories, habits, today, run, notify } = useStore();
   const accounts = useMemo(() => everyAccount.filter(a => !a.closed), [everyAccount]);
   const month = useMonth(today.slice(0, 7));
   // Unsaid times mean "now", which is when the user started this sentence.
@@ -75,6 +76,9 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
     ...fieldsFromEntry(e, pickCategory(e.category, `${e.item} ${e.payee ?? ''}`, categories)),
     ...changes[i],
   }));
+  // Each bill is paid once, by the first entry that names it. The user can say it is something else.
+  const paid: (Bill | null)[] = [];
+  for (const [i, f] of fields.entries()) paid.push(changes[i]?.billId === null ? null : billFor(f, bills.filter(b => !paid.includes(b))));
   const problems = fields.map(problemsIn);
 
   const setText = (next: string) => {
@@ -145,20 +149,28 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
   const save = async () => {
     if (!entries.length) return;
     if (problem) return showProblem();
-    const drafts = fields.map(f => toDraft(f, accounts));
+    const drafts = fields.map((f, i) => ({ ...toDraft(f, accounts), billId: paid[i]?.id ?? null }));
+    const settled = paid.filter(b => b !== null);
     const last = leftAfter(fields, fields.length - 1, month, f => takesCategory(f, accounts));
     // Emptied at once, so the next sentence can start and a second press saves nothing.
     setChanges([]);
     onText('');
     field.current?.focus();
-    const done = await run(async () => ({ ids: await engine.saveLogs(drafts), lesson: await learn() }));
+    const done = await run(async () => {
+      const ids = await engine.saveLogs(drafts);
+      for (const bill of settled) await engine.skipBill(bill);
+      return { ids, lesson: await learn() };
+    });
     if (done) {
       const { ids, lesson } = done.value;
       const sum = drafts.reduce((total, d) => total + d.amount, 0);
       const left = last && fields.length === 1 ? (last.left >= 0 ? ` ${inr(last.left)} left in ${last.name}.` : ` ${last.name} is ${inr(-last.left)} over.`) : '';
       notify({
-        text: `Saved ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(sum)}.${left}${lesson}`,
-        undo: () => run(() => engine.removeLogs(ids)),
+        text: `Saved ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(sum)}.${settled.length ? ` ${settled.map(b => b.name).join(' and ')} ${settled.length > 1 ? 'are' : 'is'} ${settled[0]!.isIncome ? 'in' : 'paid'}.` : ''}${left}${lesson}`,
+        undo: () => run(async () => {
+          await engine.removeLogs(ids);
+          for (const bill of settled) await engine.unskipBill(bill);
+        }),
       });
       return onSaved(ids);
     }
@@ -199,7 +211,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
                 fields={f}
                 onChange={patch => change(i, patch)}
                 label={many ? f.item || `entry ${i + 1}` : ''}
-                note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={leftAfter(fields, i, month, x => takesCategory(x, accounts))} />}
+                note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={leftAfter(fields, i, month, x => takesCategory(x, accounts))} bill={paid[i] ?? null} onNotBill={() => change(i, { billId: null })} />}
                 parts={{ account: !sharesAccount, when: !sharesWhen, type: !many }}
               />
             ))}
@@ -242,10 +254,12 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
   );
 }
 
-function Notes({ text, after }: { text: string | null; after: { name: string; left: number } | null }) {
+function Notes({ text, after, bill, onNotBill }: { text: string | null; after: { name: string; left: number } | null; bill: Bill | null; onNotBill: () => void }) {
+  const { today } = useStore();
   return (
     <>
-      {text}{text && after && ' '}
+      {text}{text && ' '}
+      {bill && <>{bill.isIncome ? 'This is' : 'This pays'} {bill.name}, {dueLabel(bill.nextDate, today).replace(/^D/, 'd')}. <button type="button" className="inline-link" onClick={onNotBill}>It’s something else</button> </>}
       {after && (
         <span className={after.left < 0 ? 'left-after over' : 'left-after'}>
           {after.left < 0 ? `This puts ${after.name} ${inr(-after.left)} over.` : `Leaves ${inr(after.left)} in ${after.name}.`}

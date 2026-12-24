@@ -46,9 +46,7 @@ export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void 
   // A category with its own target keeps it, unless the user says otherwise.
   const followsBills = target?.kind === 'bills';
   const aside = setsAside ?? (followsBills || (target === null && !bill));
-  // Actual never plans a payment in the past. One that is already late can stay so.
-  const isPast = date < today && date !== bill?.nextDate;
-  const isReady = Boolean(name.trim() && !isTaken && amount && accountId && !isPast);
+  const isReady = Boolean(name.trim() && !isTaken && amount && accountId && date);
 
   const save = () => {
     if (!isReady) return;
@@ -88,7 +86,7 @@ export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void 
           <SelectField label="Repeats" value={repeat} onChange={v => setRepeat(v as Repeat)}>
             {Object.entries(REPEATS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </SelectField>
-          <TextField label={repeat === 'once' ? 'Date' : 'Next date'} type="date" min={today} value={date} onChange={e => e.target.value && setDate(e.target.value)} error={isPast ? 'Pick today or later. If you already paid it, log it as spending.' : null} />
+          <TextField label={repeat === 'once' ? 'Date' : 'Next date'} type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} hint={date < today ? 'It will show as late until you log it' : undefined} />
         </div>
         {engine.repeatsOnLastDay(repeat, date) && <p className="field-note">Not every month is that long, so this repeats on the last day of the month.</p>}
         <SelectField label={isIncome ? 'Into' : 'From'} value={accountId} onChange={setAccountId}>
@@ -129,8 +127,6 @@ export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () =>
   // A bill paid late was usually paid today, and one paid early too.
   const [date, setDate] = useState(today);
   const amount = textToPaise(amountText);
-  // Undo asks Actual for the next date again, and it never looks back before today.
-  const canUndo = bill.repeat === 'once' || bill.nextDate >= today;
   const word = bill.isIncome ? 'received' : 'paid';
 
   return (
@@ -141,7 +137,7 @@ export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () =>
           if (!amount) return;
           onClose();
           void run(() => engine.payBill(bill, { amount, accountId, date, time: date === dateKey(new Date()) ? nowTime() : null })).then(done => {
-            if (done) notify({ text: `${bill.name}, ${inr(amount)}, logged as ${word}.`, undo: canUndo ? () => run(() => engine.unskipBill(bill, done.value)) : undefined });
+            if (done) notify({ text: `${bill.name}, ${inr(amount)}, logged as ${word}.`, undo: () => run(() => engine.unskipBill(bill, done.value)) });
           });
         }}
       >
@@ -155,7 +151,7 @@ export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () =>
         </div>
         <div className="sheet-actions">
           <span className="button-row">
-            <button type="button" className="button text" onClick={() => { onClose(); void change(bill.repeat === 'once' ? `${bill.name} is finished.` : `Skipped ${bill.name} this time.`, () => engine.skipBill(bill), canUndo ? () => engine.unskipBill(bill) : undefined); }}>Skip</button>
+            <button type="button" className="button text" onClick={() => { onClose(); void change(bill.repeat === 'once' ? `${bill.name} is finished.` : `Skipped ${bill.name} this time.`, () => engine.skipBill(bill), () => engine.unskipBill(bill)); }}>Skip</button>
             {onEdit && <button type="button" className="button text" onClick={onEdit}>Edit</button>}
           </span>
           <button type="submit" className="button filled" aria-disabled={!amount}>{bill.isIncome ? 'Log as received' : 'Log as paid'}</button>

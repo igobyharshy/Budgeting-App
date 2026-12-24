@@ -1,6 +1,6 @@
 import * as actual from '@actual-app/api';
 
-import { incomeCategory, isIncomeCategory, isOffBudget, refreshBillTargets, refreshLookups, removeLogs, saveLogs, send } from '.';
+import { incomeCategory, isIncomeCategory, knownCategory, isOffBudget, refreshBillTargets, refreshLookups, removeLogs, saveLogs, send } from '.';
 import type { Bill, BillDraft, LogDraft, Repeat } from './types';
 
 type RecurConfig = {
@@ -67,7 +67,7 @@ export async function listBills(): Promise<Bill[]> {
         repeat: readRepeat(s.date),
         date: typeof s.date === 'string' ? s.date : s.date.start,
         accountId: s.account!,
-        category: actionValue(byId.get(s.rule ?? ''), 'category'),
+        category: knownCategory(actionValue(byId.get(s.rule ?? ''), 'category')),
         auto: Boolean(s.posts_transaction),
         nextDate: s.next_date!,
         done: Boolean(s.completed),
@@ -118,6 +118,7 @@ export async function addBill(draft: BillDraft): Promise<string> {
   check(draft);
   await checkBillName(draft.name);
   const id = await actual.createSchedule(await toFields(draft));
+  await keepPastDate(id, draft);
   await setRule((await actual.getSchedules()).find(s => s.id === id)!.rule!, draft);
   await refreshLookups();
   await refreshBillTargets();
@@ -131,6 +132,7 @@ export async function editBill(bill: Bill, draft: BillDraft) {
   // Leaving the date alone keeps an overdue bill overdue.
   const isMoved = draft.repeat !== bill.repeat || draft.date !== bill.nextDate;
   await actual.updateSchedule(bill.id, isMoved ? { ...fields, date } : fields, isMoved);
+  if (isMoved) await keepPastDate(bill.id, draft);
   await setRule((await actual.getSchedules()).find(s => s.id === bill.id)!.rule!, draft);
   await refreshLookups();
   await refreshBillTargets();
@@ -141,6 +143,29 @@ export async function removeBill(id: string) {
   await refreshBillTargets();
 }
 
+const localToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * Makes a repeating bill due on a given date. Actual only looks forward from
+ * today for the next one, except for a single date. So the bill gets that
+ * date alone, and then its repeat rule back.
+ */
+async function setNextDate(id: string, nextDate: string, when: Schedule['date'] | ReturnType<typeof toSchedule>) {
+  await actual.updateSchedule(id, { date: nextDate }, true);
+  const ruleId = (await actual.getSchedules()).find(s => s.id === id)?.rule;
+  const rule = (await actual.getRules()).find(r => r.id === ruleId);
+  if (!rule) throw new Error('That bill is gone.');
+  await actual.updateRule({ ...rule, conditions: rule.conditions.map(c => (c.field === 'date' ? { ...c, value: when } : c)) as Rule['conditions'] });
+}
+
+/** A bill added with a date that has passed is late, not a month away. */
+async function keepPastDate(id: string, { repeat, date }: BillDraft) {
+  if (repeat !== 'once' && date < localToday()) await setNextDate(id, date, toSchedule(repeat, date));
+}
+
 /** Moves on to the next date without logging anything. A one-time bill is finished. */
 export async function skipBill(bill: Bill) {
   if (bill.repeat === 'once') await send('schedule/update', { schedule: { id: bill.id, completed: true } });
@@ -148,13 +173,16 @@ export async function skipBill(bill: Bill) {
   if (bill.repeat === 'once') await refreshBillTargets();
 }
 
-/** Takes back a payment or a skip. Actual works out the next date from today, so only for dates still to come. */
+/** Takes back a payment or a skip, so that the bill is due again when it was. */
 export async function unskipBill(bill: Bill, paymentId?: string) {
   if (paymentId) await removeLogs([paymentId]);
   if (bill.repeat === 'once') {
     await send('schedule/update', { schedule: { id: bill.id, completed: false } });
     await refreshBillTargets();
-  } else await actual.updateSchedule(bill.id, { name: bill.name }, true);
+    return;
+  }
+  const schedule = (await actual.getSchedules()).find(s => s.id === bill.id);
+  if (schedule) await setNextDate(bill.id, bill.nextDate, schedule.date);
 }
 
 /** Logs a payment and moves the bill on. */

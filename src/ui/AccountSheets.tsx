@@ -123,12 +123,12 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
   };
 
   if (isClosing) {
-    const isBlocked = account.balance !== 0 || usedBy.length > 0;
+    const isBlocked = (!isEmpty && account.balance !== 0) || usedBy.length > 0;
     if (isBlocked) {
       return (
         <Sheet title="Not yet" onClose={() => setIsClosing(false)}>
           <p className="sheet-text">
-            {account.balance !== 0
+            {!isEmpty && account.balance !== 0
               ? `${account.name} still has ${inr(account.balance)}. ${account.balance > 0 ? 'Move it to another account' : 'Pay it off'}, or check the balance and set it to zero.`
               : `${usedBy.map(b => b.name).join(' and ')} ${usedBy.length > 1 ? 'use' : 'uses'} this account. Change that first.`}
           </p>
@@ -141,9 +141,9 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
         title={`${isEmpty ? 'Delete' : 'Close'} ${account.name}?`}
         action={isEmpty ? 'Delete' : 'Close account'}
         onClose={() => setIsClosing(false)}
-        onConfirm={() => { onClose(); onGone(); void change(`${isEmpty ? 'Deleted' : 'Closed'} ${account.name}.`, () => engine.closeAccount(account.id), isEmpty ? undefined : () => engine.reopenAccount(account.id)); }}
+        onConfirm={() => { onClose(); onGone(); void change(`${isEmpty ? 'Deleted' : 'Closed'} ${account.name}.`, () => (isEmpty ? engine.deleteAccount(account.id) : engine.closeAccount(account.id)), isEmpty ? undefined : () => engine.reopenAccount(account.id)); }}
       >
-        <p>{isEmpty ? 'Nothing was ever logged here, so it goes away completely.' : 'Its entries stay in your history. You can open it again later.'}</p>
+        <p>{isEmpty ? `Nothing was logged here, so it goes away completely${account.balance !== 0 && !account.offBudget ? `, and ${inr(Math.abs(account.balance))} ${account.balance > 0 ? 'leaves' : 'returns to'} Ready to assign` : ''}.` : 'Its entries stay in your history. You can open it again later.'}</p>
       </Confirm>
     );
   }
@@ -176,7 +176,7 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
         </fieldset>
         <p className="field-note">Use any of these when you log, and it knows which account you mean.</p>
         <div className="sheet-actions">
-          <button type="button" className="button text danger" onClick={() => setIsClosing(true)}>{isEmpty && account.balance === 0 ? 'Delete' : 'Close account'}</button>
+          <button type="button" className="button text danger" onClick={() => setIsClosing(true)}>{isEmpty ? 'Delete' : 'Close account'}</button>
           <button type="submit" className="button filled" aria-disabled={!name.trim() || isTaken}>Save</button>
         </div>
       </form>

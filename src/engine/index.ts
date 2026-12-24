@@ -110,6 +110,8 @@ export async function refreshLookups() {
   offBudget = new Map(accounts.map(a => [a.id, Boolean(a.offbudget)]));
 }
 export const incomeCategory = () => incomeId;
+/** Null for a category that has been deleted. */
+export const knownCategory = (id: string | null) => (id && categoryNames.has(id) ? id : null);
 export const isIncomeCategory = (id: string) => incomeIds.has(id);
 export const isOffBudget = (accountId: string) => offBudget.get(accountId) ?? false;
 
@@ -275,6 +277,11 @@ export async function closeAccount(id: string) {
   await actual.closeAccount(id);
   await refreshLookups();
 }
+/** For one added by mistake. Its opening balance goes with it. */
+export async function deleteAccount(id: string) {
+  await actual.deleteAccount(id);
+  await refreshLookups();
+}
 export const reopenAccount = (id: string) => actual.reopenAccount(id);
 
 /** Remembers what the user calls an account. A phrase points to one account at a time. */
@@ -421,10 +428,10 @@ export async function replaceLog(id: string, draft: LogDraft): Promise<string> {
 /** Sorts one entry without touching anything else about it. */
 export const setLogCategory = (id: string, category: string) => actual.updateTransaction(id, { category });
 
-/** Opening balances and everything since, per account and month. For net worth. */
-export async function listMonthlyChanges(): Promise<{ month: string; accountId: string; amount: number }[]> {
+/** Opening balances and everything up to today, per account and month. For net worth. */
+export async function listMonthlyChanges(today: string): Promise<{ month: string; accountId: string; amount: number }[]> {
   const { data } = (await actual.aqlQuery(
-    actual.q('transactions').groupBy([{ $month: '$date' }, 'account']).select([
+    actual.q('transactions').filter({ date: { $lte: today } }).groupBy([{ $month: '$date' }, 'account']).select([
       { month: { $month: '$date' } }, 'account', { amount: { $sum: '$amount' } },
     ]),
   )) as { data: { month: string; account: string; amount: number }[] };

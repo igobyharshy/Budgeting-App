@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import {
   addAccount, addBill, addCategory, addGroup, adjustBalance, assign, chooseCategories, closeAccount, editBill, editCategory, exportBackup, getMonth, holdForNextMonth,
   listAccounts, listBills, listGroups, listLogs, listMonthlyChanges, payBill, removeBill, removeCategory, removeLogs, renameAccount, replaceLog, restoreBackup,
-  runDueBills, saveLogs, setAliases, setCarriesOverspending, setLogCategory, setTarget, skipBill, start, toSchedule,
+  deleteAccount, listFlows, runDueBills, saveLogs, setAliases, setCarriesOverspending, setLogCategory, setTarget, skipBill, start, toSchedule, unskipBill,
 } from '.';
 import type { BillDraft, LogDraft } from '.';
 import { addMonths, allCategories, lastDay, move, planTargets, spending } from '../budget/plan';
@@ -249,6 +249,91 @@ test('bills can be changed, skipped and finished', async () => {
   await clear();
 });
 
+test('a late bill stays late until it is paid, and undoing brings the same date back', async () => {
+  const past = `${addMonths(month, -1)}-28`;
+  await addBill(bill({ date: past }));
+  const read = async () => (await listBills())[0]!;
+  expect(await read()).toMatchObject({ nextDate: past, repeat: 'monthly' });
+  const paymentId = await payBill(await read(), { amount: 180_000, accountId: bank, date: today, time: null });
+  const before = { ...(await read()), nextDate: past };
+  expect((await read()).nextDate > past).toBe(true);
+  await unskipBill(before, paymentId);
+  expect(await read()).toMatchObject({ nextDate: past, repeat: 'monthly', name: 'Electricity', category: id('Bills') });
+  expect(await listLogs()).toEqual([]);
+  await clear();
+
+  // One on the last day of the month is still that after an undo.
+  await addBill(bill({ date: `${addMonths(month, 1).slice(0, 4)}-12-31` }));
+  const last = await read();
+  await skipBill(last);
+  await unskipBill(last);
+  expect(await read()).toMatchObject({ nextDate: last.nextDate, date: last.date });
+  await clear();
+});
+
+test('a target that follows bills keeps up when they change', async () => {
+  const a = await addBill(bill({ name: 'Power', amount: 100_000 }));
+  await setTarget(id('Bills'), { kind: 'bills', billIds: [a] }, month);
+  const b = await addBill(bill({ name: 'Water', amount: 30_000 }));
+  expect((await category('Bills')).target).toEqual({ kind: 'bills', billIds: expect.arrayContaining([a, b]) as string[] });
+  expect((await category('Bills')).needed).toBe(130_000);
+  const [power] = (await listBills()).filter(x => x.id === a);
+  await editBill(power!, { ...bill({ name: 'Electric' }), amount: 90_000 });
+  expect((await category('Bills')).needed).toBe(120_000);
+  await removeBill(b);
+  expect((await category('Bills')).target).toEqual({ kind: 'bills', billIds: [a] });
+  await removeBill(a);
+  expect((await category('Bills')).target).toBe(null);
+  await clear();
+});
+
+test('a bill outlives its category', async () => {
+  const [group] = await listGroups();
+  const gone = await addCategory('Club', group!.id);
+  await addBill(bill({ name: 'Club fee', category: gone }));
+  await removeCategory(gone, null);
+  const [left] = await listBills();
+  expect(left!.category).toBe(null);
+  await payBill(left!, { amount: 1000, accountId: bank, date: today, time: null });
+  expect((await listLogs())[0]).toMatchObject({ item: 'Club fee', needsCategory: true });
+  await clear();
+});
+
+test('every rupee is in one place: accounts equal categories, what is ready and what is held', async () => {
+  const start = (await listAccounts()).reduce((s, a) => s + a.balance, 0);
+  await saveLogs([
+    draft({ type: 'income', item: 'Salary', category: null, amount: 9_000_001, accountId: bank }),
+    draft({ amount: 33_333 }), draft({ amount: 1 }), draft({ type: 'refund', amount: 1_250, category: id('Shopping') }),
+    draft({ type: 'transfer', item: '', category: null, accountId: bank, toAccountId: card, amount: 20_000 }),
+    draft({ date: lastDay(month), amount: 700, category: id('Groceries') }),
+  ]);
+  await assign(month, [{ categoryId: id('Eating out'), amount: 30_000 }, { categoryId: id('Groceries'), amount: 5_000 }]);
+  await holdForNextMonth(month, 100_000);
+  const total = 9_000_001 - 33_333 - 1 + 1_250 - 700 + start;
+  const sum = async (m: string) => {
+    const b = await getMonth(m);
+    return b.toBudget + b.held + allCategories(b).reduce((s, c) => s + c.balance, 0);
+  };
+  const opening = (await listFlows()).reduce((s, f) => s + f.amount, 0);
+  expect(await sum(month)).toBe(opening);
+  expect(opening).toBe(total);
+  // Overspending moved into Ready to assign, and nothing was lost on the way.
+  expect(await sum(addMonths(month, 1))).toBe(opening);
+  // Three screens, one number.
+  const logs = await listLogs();
+  expect(-(await getMonth(month)).spent).toBe(logs.reduce((s, l) => s + spending(l), 0));
+  await clear();
+});
+
+test('an account added by mistake goes away with its opening balance', async () => {
+  const ready = (await getMonth(month)).toBudget;
+  const wrong = await addAccount({ name: 'Wrong', type: 'bank', balance: 500_000 });
+  expect((await getMonth(month)).toBudget).toBe(ready + 500_000);
+  await deleteAccount(wrong);
+  expect((await getMonth(month)).toBudget).toBe(ready);
+  expect((await listAccounts()).some(a => a.name === 'Wrong')).toBe(false);
+});
+
 test('bills at the end of a month never skip a short one', () => {
   expect(toSchedule('monthly', '2026-12-31')).toMatchObject({ patterns: [{ type: 'day', value: -1 }] });
   expect(toSchedule('monthly', '2026-12-28')).not.toHaveProperty('patterns');
@@ -282,7 +367,7 @@ test('opening balances are money to assign, and a debt takes from it', async () 
   await addAccount({ name: 'HDFC Credit Card', type: 'credit', balance: -50_000 });
   expect((await getMonth(month)).toBudget).toBe(150_000);
   expect(await listLogs()).toEqual([]);
-  expect((await listMonthlyChanges()).filter(c => c.accountId === wallet)).toEqual([{ month, accountId: wallet, amount: 200_000 }]);
+  expect((await listMonthlyChanges(today)).filter(c => c.accountId === wallet)).toEqual([{ month, accountId: wallet, amount: 200_000 }]);
   await expect(addAccount({ name: 'paytm', type: 'wallet' })).rejects.toThrow('already have');
   await renameAccount(wallet, 'Paytm Wallet');
   // One with entries cannot disappear while money is in it.
@@ -332,7 +417,7 @@ test('an entry without a category is found and sorted', async () => {
 test('setup keeps the chosen categories and drops the unused rest', async () => {
   await chooseCategories(new Set(['Rent', 'Groceries', 'Eating out', 'Bills']));
   const names = (await listGroups()).map(g => [g.name, g.categories.map(c => c.name)]);
-  expect(names).toEqual([['Needs', ['Groceries', 'Bills', 'Rent']], ['Wants', ['Eating out']], ['Family', []]]);
+  expect(names).toEqual([['Needs', ['Rent', 'Groceries', 'Bills']], ['Wants', ['Eating out']], ['Family', []]]);
   await readCategories();
 });
 
