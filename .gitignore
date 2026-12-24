@@ -8,3 +8,4 @@ playwright-report/
 .impeccable/
 *.apk
 *.keystore
+desktop/release/

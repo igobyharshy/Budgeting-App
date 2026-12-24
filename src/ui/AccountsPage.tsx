@@ -25,13 +25,13 @@ export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: 
   const owes = open.filter(a => a.balance < 0).reduce((s, a) => s - a.balance, 0);
 
   return (
-    <div className="split" data-detail={chosen ? true : undefined}>
+    <main className="split" data-detail={chosen ? true : undefined}>
       <div className="split-main">
         <TopBar title="Accounts">
           <button type="button" className="icon-button" aria-label="Add an account" onClick={onAdd}><Icon name="add" /></button>
           <SettingsButton />
         </TopBar>
-        <main className="page">
+        <div className="page">
           <section className="hero" aria-label="Net worth">
             <p className="hero-label">Net worth</p>
             <p className="hero-amount">{inr(has - owes)}</p>
@@ -54,10 +54,10 @@ export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: 
             </section>
           ))}
           <div className="add-more"><button type="button" className="button tonal" onClick={onAdd}><Icon name="add" />Add an account</button></div>
-        </main>
+        </div>
       </div>
       {chosen && <AccountPane key={chosen.id} account={chosen} />}
-    </div>
+    </main>
   );
 }
 
@@ -67,7 +67,7 @@ function AccountPane({ account: a }: { account: Account }) {
   const [editing, setEditing] = useState<Log | null>(null);
   const own = logs.filter(l => l.accountId === a.id || l.toAccountId === a.id);
   return (
-    <aside className="split-detail" aria-label={a.name}>
+    <section className="split-detail" aria-label={a.name}>
       <header className="top-bar">
         <button type="button" className="icon-button" aria-label="Back to accounts" onClick={() => goUp('#/accounts')}><Icon name="back" className="narrow-only" /><Icon name="close" className="wide-only" /></button>
         <h1>{a.name}</h1>
@@ -90,6 +90,6 @@ function AccountPane({ account: a }: { account: Account }) {
       {open === 'check' && <ReconcileSheet account={a} onClose={() => setOpen(null)} />}
       {open === 'edit' && <EditAccountSheet account={a} onClose={() => setOpen(null)} onGone={() => go('#/accounts', { replace: true })} />}
       {editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} />}
-    </aside>
+    </section>
   );
 }

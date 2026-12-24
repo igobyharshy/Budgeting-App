@@ -85,7 +85,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   useEffect(() => {
-    starting ??= engine.start();
+    starting ??= engine.start({ server: cloud.serverAtStart() });
     starting.then(refresh).then(
       () => {
         setStatus('ready');

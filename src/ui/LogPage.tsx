@@ -52,7 +52,7 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
         action: 'Cover', onClick: () => go(over.length === 1 ? href('budget', month.month, over[0]!.id) : '#/budget'),
       });
     }
-    if (month.toBudget < 0) needs.push({ id: 'ready', icon: 'warning', tone: 'over', text: `You assigned ${inr(-month.toBudget)} more than you have`, action: 'Fix', onClick: () => go('#/budget') });
+    if (month.toBudget < 0 && month.budgeted > 0) needs.push({ id: 'ready', icon: 'warning', tone: 'over', text: `You assigned ${inr(-month.toBudget)} more than you have`, action: 'Fix', onClick: () => go('#/budget') });
   }
   if (unsorted.length && !isUnsortedView) {
     needs.push({
@@ -85,7 +85,7 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
     <div className="log-page" data-composing={text.trim() ? true : undefined}>
       <header className="top-bar">
         <h1 className="brand"><Icon name="mark" />{APP_NAME}</h1>
-        {logs.length > 0 && <p className="month-spent"><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today)}</p>}
+        {logs.length > 0 && <p className="month-spent"><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today, 'short')}</p>}
         <div className="top-bar-actions">
           {logs.length > 0 && (
             <button type="button" className="icon-button" aria-label="Search" aria-expanded={query !== null} onClick={() => setQuery(query === null ? '' : null)}>

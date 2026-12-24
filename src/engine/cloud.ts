@@ -35,6 +35,9 @@ export const onCloudChange = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+/** The address to start the engine with, when this device is signed in. */
+export const serverAtStart = () => (auth.savedSession() ? SYNC_URL : undefined);
+
 type RemoteFile = { fileId: string; groupId: string | null; name: string };
 type SyncAnswer = { messages: unknown[] } | { error: { reason?: string; message?: string } };
 
@@ -95,7 +98,7 @@ async function syncOnce(): Promise<boolean> {
     if ('error' in answer) {
       const reason = answer.error.reason ?? '';
       if (['file-not-found', 'file-has-reset', 'file-needs-upload', 'file-has-new-key'].includes(reason)) set({ status: 'replaced' });
-      else if (reason === 'unauthorized') set({ status: 'signed-out' });
+      else if (reason === 'unauthorized' || reason === 'token-expired') set({ status: 'signed-out' });
       else if (reason === 'network-failure') set({ status: 'waiting' });
       else {
         console.error('sync', answer.error);
@@ -130,6 +133,7 @@ export async function connect(email: string, password: string, isNew: boolean, h
   const isSame = Boolean(mine?.cloudFileId) && files.some(f => f.fileId === mine?.cloudFileId && f.groupId === mine?.groupId);
   if (isSame) {
     set({ email: session.email, status: 'syncing' });
+    await reopen();
     await sync();
     return 'done';
   }
@@ -167,6 +171,7 @@ export async function useDeviceBudget() {
   // A copy that belonged to another account, or was replaced, starts as a new file.
   if (mine?.cloudFileId && !(await remoteFiles()).some(f => f.fileId === mine.cloudFileId && f.groupId === mine.groupId)) await reopenAsNew();
   await upload();
+  await reopen();
   const kept = (await localFile())?.cloudFileId;
   for (const { fileId } of await remoteFiles()) if (kept && fileId !== kept) await removeRemote(fileId);
   set({ status: 'synced', syncedAt: Date.now() });
@@ -179,6 +184,14 @@ async function removeRemote(fileId: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, fileId }),
   });
+}
+
+/** Actual decides whether a budget syncs when it opens it, by whether it knows a server then. */
+async function reopen() {
+  const id = openBudgetId();
+  if (!id) return;
+  await send('close-budget');
+  await actual.loadBudget(id);
 }
 
 /** An exported copy has no ties to the server. */
@@ -202,5 +215,6 @@ export async function deleteCloudAccount() {
 async function leaveServer() {
   // Actual takes null for "no server", though its types do not say so.
   await send('set-server-url', { url: null as unknown as string });
+  await reopen();
   set({ status: 'off', email: null, syncedAt: null });
 }

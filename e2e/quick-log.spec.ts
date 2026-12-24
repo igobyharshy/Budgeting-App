@@ -1,20 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 
-const box = (page: Page) => page.getByLabel('What did you spend?');
-const save = (page: Page) => page.getByRole('button', { name: /^Save (₹|\d)/ });
-const rows = (page: Page) => page.locator('.ledger').getByRole('listitem');
-
-async function open(page: Page) {
-  await page.goto('/');
-  await expect(box(page)).toBeVisible();
-}
-async function log(page: Page, text: string) {
-  await box(page).fill(text);
-  await save(page).click();
-  await expect(box(page)).toHaveValue('');
-}
+import { box, go, log, open, rows, save } from './app';
 
 test('a dictated burger is checked, saved and still there after a reload', async ({ page }) => {
   await open(page);
@@ -80,11 +66,11 @@ test('corrections on the card win over the sentence', async ({ page }) => {
   await open(page);
   await box(page).fill('coffee 180 cash');
   await page.getByLabel('Amount in rupees').fill('1,185.50');
-  await page.getByLabel('Category').selectOption('Groceries');
+  await page.getByLabel('Category').selectOption({ label: 'Groceries' });
   await page.getByLabel('Date').fill('2026-01-31');
   await page.getByLabel('Time').fill('23:59');
   await page.getByRole('button', { name: 'Save ₹1,185.50' }).click();
-  await expect(rows(page)).toContainText(/11:59 pm.*Coffee.*Groceries.*₹1,185.50/);
+  await expect(rows(page)).toContainText(/Coffee.*Groceries.*11:59 pm.*₹1,185.50/);
   await box(page).fill('coffee 180 cash');
   await expect(page.getByLabel('Category').locator('option:checked')).toHaveText('Groceries');
 });
@@ -134,36 +120,45 @@ test('it opens and saves with no network', async ({ page, context }) => {
   await expect(rows(page)).toContainText('Auto');
 });
 
-test('a backup downloads and restores', async ({ page }) => {
+test('a bank message becomes an entry', async ({ page }) => {
   await open(page);
-  await log(page, 'coffee 180 cash');
-  await page.getByRole('button', { name: 'Accounts' }).click();
-  const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download a backup' }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^kharcha-\d{4}-\d\d-\d\d\.zip$/);
-
-  await page.getByRole('button', { name: 'Close' }).click();
-  await log(page, 'tea 10 cash');
-  await expect(rows(page)).toHaveCount(2);
-  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
-  await page.getByLabel('Restore a backup').setInputFiles(await file.path());
-  await expect(rows(page)).toHaveCount(1);
-  await page.reload();
-  await expect(rows(page)).toContainText('Coffee');
+  await box(page).fill('Rs.450.00 debited from A/c XX1234 on 24-12-26 to SWIGGY via UPI. Ref 635812345678. Not you? Call 18001234 - HDFC Bank');
+  await expect(page.getByLabel('Amount in rupees')).toHaveValue('450');
+  await expect(page.getByLabel('Category').locator('option:checked')).toHaveText('Eating out');
+  await page.getByRole('button', { name: 'Add HDFC Savings' }).click();
+  await save(page).click();
+  await expect(rows(page)).toContainText('₹450');
 });
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`nothing blocks assistive technology, ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    await open(page);
-    await log(page, 'coffee 180 cash');
-    await box(page).fill('lunch 240 with my SBI card');
-    await expect(page.getByRole('button', { name: 'Add SBI Savings' })).toBeVisible();
-    const card = await new AxeBuilder({ page }).analyze();
-    expect(card.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
-    await page.getByRole('button', { name: 'Accounts', exact: true }).click();
-    const sheet = await new AxeBuilder({ page }).analyze();
-    expect(sheet.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
-  });
-}
+test('search finds entries by shop, category and account', async ({ page }) => {
+  await open(page);
+  await log(page, 'coffee 180 cash');
+  await log(page, 'auto 80 cash');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('searchbox').fill('eating');
+  await expect(rows(page)).toHaveCount(1);
+  await page.getByRole('searchbox').fill('pizza');
+  await expect(page.getByText('Nothing matches “pizza”.')).toBeVisible();
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(rows(page)).toHaveCount(2);
+});
+
+test('an entry it cannot sort asks for a category', async ({ page }) => {
+  await open(page);
+  await log(page, 'zorblax 300 cash');
+  await page.getByRole('button', { name: /1 entry needs a category/ }).click();
+  await rows(page).getByRole('button').click();
+  await page.getByRole('dialog').getByLabel('Category').selectOption({ label: 'Shopping' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+  await expect(rows(page)).toContainText('Shopping');
+  await expect(page.getByText(/needs a category/)).toHaveCount(0);
+});
+
+test('logging works from every page', async ({ page }) => {
+  await open(page);
+  await go(page, 'Budget');
+  await page.getByRole('button', { name: 'Log', exact: true }).click();
+  await log(page.getByRole('dialog'), 'coffee 180 cash');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByText('Saved ₹180.')).toBeVisible();
+});

@@ -87,6 +87,9 @@ option, optgroup { color: var(--ink); background: var(--md-sys-color-surface-con
 .top-bar:has(> .icon-button) { padding-inline-start: 0.25rem; }
 .top-bar h1 { display: flex; align-items: center; gap: 0.625rem; min-width: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 700; font-stretch: 108%; overflow-wrap: anywhere; }
 .top-bar-actions { display: flex; margin-inline-start: auto; }
+.top-bar .brand { white-space: nowrap; }
+@media (max-width: 379.98px) { .top-bar .brand { font-size: 1.25rem; gap: 0.5rem; } }
+.month-spent { white-space: nowrap; }
 .brand .icon svg { width: 2rem; height: 2rem; }
 
 .icon-button { width: 3rem; height: 3rem; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--ink-soft); transition: border-radius var(--spring-fast-spatial), background-color var(--spring-fast-effects); }
@@ -298,7 +301,7 @@ option, optgroup { color: var(--ink); background: var(--md-sys-color-surface-con
 .bar-plain { --bar: var(--md-sys-color-secondary); }
 
 .detail > section + section, .detail > .ledger { margin-top: 1.25rem; }
-.detail h3 { padding: 0 0.75rem 0.5rem; font-size: 0.9375rem; color: var(--ink-soft); font-weight: 600; }
+.detail > section > h2 { padding: 0 0.75rem 0.5rem; font-size: 0.9375rem; color: var(--ink-soft); font-weight: 600; }
 .figure { padding: 1.25rem; border-radius: var(--xl); background: var(--card); }
 .big { font-size: 2.5rem; line-height: 3rem; font-weight: 700; font-stretch: 108%; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .big.over { font-weight: 700; }
@@ -538,7 +541,7 @@ option, optgroup { color: var(--ink); background: var(--md-sys-color-surface-con
   .wide-only.wide-only { display: inline-flex; }
   .narrow-only.narrow-only { display: none; }
 
-  .log-page { grid-template: 'bar bar' auto 'dock page' minmax(0, 1fr) / minmax(21rem, 26rem) minmax(0, 1fr); column-gap: 0.5rem; padding-inline-start: 0.75rem; }
+  .log-page { grid-template: 'bar bar' auto 'dock page' minmax(0, 1fr) / min(26rem, 42%) minmax(0, 1fr); column-gap: 0.5rem; padding-inline-start: 0.75rem; }
   .log-page .dock { border-radius: var(--xl); max-height: 100%; height: fit-content; margin-bottom: 1rem; padding: 1rem; }
   .app:has([data-composing]) .dock { padding-bottom: 1rem; }
   .app:has([data-composing]) .nav { display: flex; }
@@ -589,6 +592,8 @@ option, optgroup { color: var(--ink); background: var(--md-sys-color-surface-con
 .budget-row .col-assign input:focus { border-color: transparent; box-shadow: inset 0 0 0 2px var(--primary); background: var(--field); }
 
 /* ---- Moving between pages ---- */
+/* Taps go to the new page at once, not to the picture of it. */
+::view-transition { pointer-events: none; }
 ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 ::view-transition-old(root) { display: none; }
 ::view-transition-old(screen) { animation: 90ms ease-in both page-out; }

@@ -46,7 +46,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
   };
 
   return (
-    <aside className="split-detail" aria-label={c.name}>
+    <section className="split-detail" aria-label={c.name}>
       <header className="top-bar">
         <button type="button" className="icon-button" aria-label="Back to budget" onClick={() => goUp(up)}><Icon name="back" className="narrow-only" /><Icon name="close" className="wide-only" /></button>
         <h1><CategoryIcon icon={c.icon} hue={c.hue} size="s" />{c.name}</h1>
@@ -98,7 +98,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
         </section>
 
         <section>
-          <h3>Target</h3>
+          <h2>Target</h2>
           <button type="button" className="list-row boxed" onClick={() => setOpen('target')}>
             <Icon name="target" />
             <span className="list-text">
@@ -111,7 +111,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
 
         {ownBills.length > 0 && (
           <section>
-            <h3>Bills</h3>
+            <h2>Bills</h2>
             <ul className="group">
               {ownBills.map(b => (
                 <li key={b.id}>
@@ -136,7 +136,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
         </section>
 
         <section>
-          <h3>Entries</h3>
+          <h2>Entries</h2>
           {entries.length ? <Ledger logs={entries} onOpen={setEditing} /> : <p className="hint">Nothing in {monthLabel(month.month, today)}.</p>}
         </section>
       </div>
@@ -145,6 +145,6 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
       {open === 'target' && <TargetSheet category={c} month={month} onClose={() => setOpen(null)} />}
       {open === 'edit' && <CategorySheet category={c} onClose={() => setOpen(null)} onRemoved={() => go('#/budget', { replace: true })} />}
       {editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} />}
-    </aside>
+    </section>
   );
 }

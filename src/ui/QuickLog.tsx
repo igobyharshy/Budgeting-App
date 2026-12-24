@@ -72,13 +72,15 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
       : { ...parseLog(value, { now: at, accounts, habits }), isMessage: false };
   };
   const { entries, marks, negated, isMessage } = useMemo(() => read(text), [text, now, accounts, habits]);
-  const fields = entries.map((e, i): Fields => ({
-    ...fieldsFromEntry(e, pickCategory(e.category, `${e.item} ${e.payee ?? ''}`, categories)),
-    ...changes[i],
-  }));
   // Each bill is paid once, by the first entry that names it. The user can say it is something else.
   const paid: (Bill | null)[] = [];
-  for (const [i, f] of fields.entries()) paid.push(changes[i]?.billId === null ? null : billFor(f, bills.filter(b => !paid.includes(b))));
+  const fields = entries.map((e, i): Fields => {
+    const read = { ...fieldsFromEntry(e, pickCategory(e.category, `${e.item} ${e.payee ?? ''}`, categories)), ...changes[i] };
+    const bill = changes[i]?.billId === null ? null : billFor(read, bills.filter(b => !paid.includes(b)));
+    paid.push(bill);
+    // The bill already says where it belongs, unless the user just said otherwise.
+    return bill?.category && changes[i]?.category === undefined ? { ...read, category: bill.category } : read;
+  });
   const problems = fields.map(problemsIn);
 
   const setText = (next: string) => {

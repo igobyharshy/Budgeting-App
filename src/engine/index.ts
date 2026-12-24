@@ -72,9 +72,11 @@ async function createBudget() {
   await actual.updateNote(`account-${cash}`, writeMeta(null, { type: 'cash', aliases: [] }));
 }
 
-export async function start(dataDir = '/documents') {
+/** `server` is where the budget syncs, for a device that is signed in. Actual has to know it before it opens the budget. */
+export async function start({ dataDir = '/documents', server }: { dataDir?: string; server?: string } = {}) {
   if (!noLock) await takeLock();
   engine = await actual.init({ dataDir });
+  if (server) await send('set-server-url', { url: server, validate: false });
   const budgets = (await actual.getBudgets()).filter(b => b.id);
   // After a restore there are two. The last one opened is the one in use.
   const budget = budgets.find(b => b.id === remembered()) ?? budgets[0];
@@ -405,7 +407,12 @@ export async function saveLogs(drafts: LogDraft[]): Promise<string[]> {
   for (const { account, row, key } of rows) {
     await actual.addTransactions(account, [{ ...row, imported_id: key, cleared: true }], { runTransfers: true });
   }
-  return Promise.all(rows.map(r => findByKey(r.key)));
+  const ids = await Promise.all(rows.map(r => findByKey(r.key)));
+  // Actual gives an entry that pays a bill the bill's own name and category. What the user chose wins.
+  for (const [i, { row }] of rows.entries()) {
+    if ('schedule' in row) await actual.updateTransaction(ids[i]!, { notes: row.notes, category: (row.category ?? null) as string });
+  }
+  return ids;
 }
 
 async function findByKey(key: string): Promise<string> {

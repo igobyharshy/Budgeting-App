@@ -38,13 +38,13 @@ export function BudgetPage({ month: monthKey, categoryId }: { month: string; cat
   const toMonth = (m: string) => go(m === thisMonth && !categoryId ? '#/budget' : href('budget', m, categoryId), { replace: true });
 
   return (
-    <div className="split" data-detail={chosen ? true : undefined}>
+    <main className="split" data-detail={chosen ? true : undefined}>
       <div className="split-main">
         <TopBar title="Budget">
           <button type="button" className="icon-button" aria-label="Edit categories" onClick={() => setOpen('arrange')}><Icon name="tune" /></button>
           <SettingsButton />
         </TopBar>
-        <main className="page">
+        <div className="page">
           <div className="month-switch">
             <button type="button" className="icon-button" aria-label="Previous month" disabled={key <= first} onClick={() => toMonth(addMonths(key, -1))}><Icon name="previous" /></button>
             <h2 aria-live="polite">{monthLabel(key, today)}</h2>
@@ -66,7 +66,7 @@ export function BudgetPage({ month: monthKey, categoryId }: { month: string; cat
               )}
             </>
           )}
-        </main>
+        </div>
       </div>
       {chosen && data && <CategoryPane key={chosen.id} category={chosen} month={data} />}
 
@@ -74,19 +74,22 @@ export function BudgetPage({ month: monthKey, categoryId }: { month: string; cat
       {open === 'hold' && data && <HoldSheet month={data} onClose={() => setOpen(null)} />}
       {open === 'arrange' && <ArrangeSheet onClose={() => setOpen(null)} />}
       {open && typeof open === 'object' && data && <MoveSheet month={data} coverId={open.cover} onClose={() => setOpen(null)} />}
-    </div>
+    </main>
   );
 }
 
 function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssign: () => void; onHold: () => void; onFix: () => void }) {
   const tone = month.toBudget > 0 ? 'some' : month.toBudget < 0 ? 'over' : 'none';
+  // Someone who only logs has assigned nothing, so nothing was assigned too much.
+  const isUncovered = tone === 'over' && month.budgeted === 0;
   const nextMonth = monthLabel(addMonths(month.month, 1), addMonths(month.month, 1));
   return (
     <section className={`ready ready-${tone}`} aria-label="Ready to assign">
       <div>
-        <p className="ready-label">{tone === 'over' ? 'Assigned more than you have' : tone === 'none' && month.budgeted > 0 ? 'Every rupee has a job' : 'Ready to assign'}</p>
+        <p className="ready-label">{isUncovered ? 'Spent more than you had assigned' : tone === 'over' ? 'Assigned more than you have' : tone === 'none' && month.budgeted > 0 ? 'Every rupee has a job' : 'Ready to assign'}</p>
         <p className="ready-amount">{inr(Math.abs(month.toBudget))}</p>
-        {month.lastMonthOverspent < 0 && <p className="ready-note">After covering {inr(-month.lastMonthOverspent)} overspent last month.</p>}
+        {isUncovered && <p className="ready-note">Add what is in your accounts, or log income, and it is covered.</p>}
+        {!isUncovered && month.lastMonthOverspent < 0 && <p className="ready-note">After covering {inr(-month.lastMonthOverspent)} overspent last month.</p>}
         {month.held > 0 && (
           <p className="ready-note">{inr(month.held)} kept for {nextMonth}. <button type="button" className="inline-link" onClick={onHold}>Change</button></p>
         )}
@@ -94,7 +97,8 @@ function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssig
       <div className="ready-actions">
         {tone === 'some' && <button type="button" className="button filled" onClick={onAssign}>Assign</button>}
         {tone === 'some' && !month.held && <button type="button" className="button text" onClick={onHold}>Keep for {nextMonth}</button>}
-        {tone === 'over' && <button type="button" className="button filled-danger" onClick={onFix}>Take some back</button>}
+        {isUncovered && <button type="button" className="button filled-danger" onClick={() => go('#/accounts')}>Open accounts</button>}
+        {tone === 'over' && !isUncovered && <button type="button" className="button filled-danger" onClick={onFix}>Take some back</button>}
       </div>
     </section>
   );
@@ -145,7 +149,9 @@ export function describe(c: CategoryMonth): string {
 
 function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; month: BudgetMonth; isChosen: boolean }) {
   const had = c.balance - c.spent;
-  const tone = toneOf(c);
+  // Red means a plan was broken. Before there is one, it is only spending.
+  const isPlanned = month.budgeted > 0 || c.balance - c.spent !== 0;
+  const tone = isPlanned || c.balance >= 0 ? toneOf(c) : 'plain';
   // Fills up while a target is short; then shows how much has been used.
   const share = tone === 'short' ? c.budgeted / (c.needed || 1) : had > 0 ? -c.spent / had : c.spent < 0 ? 1 : 0;
   return (
@@ -157,7 +163,7 @@ function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; 
           <Bar share={share} tone={tone} />
           <small className={tone === 'over' ? 'over' : tone === 'short' ? 'short' : undefined}>{describe(c)}</small>
         </span>
-        <span className={`available available-${c.balance < 0 ? 'over' : c.balance > 0 ? 'some' : 'none'}`}>{inr(c.balance)}<span className="sr-only"> available</span></span>
+        <span className={`available available-${tone === 'over' ? 'over' : c.balance > 0 ? 'some' : 'none'}`}>{inr(c.balance)}<span className="sr-only"> available</span></span>
       </a>
       <span className="col col-assign"><InlineAssign category={c} month={month} /></span>
       <span className="col">{inr(-c.spent)}</span>

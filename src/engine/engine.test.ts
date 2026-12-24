@@ -28,7 +28,7 @@ const readCategories = async () => {
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   dir = await mkdtemp(join(tmpdir(), 'engine-'));
-  await start(dir);
+  await start({ dataDir: dir });
   cash = (await listAccounts())[0]!.id;
   bank = await addAccount({ name: 'SBI Savings', type: 'bank', bank: 'SBI' });
   card = await addAccount({ name: 'SBI Credit Card', type: 'credit', bank: 'SBI' });
@@ -268,6 +268,16 @@ test('a late bill stays late until it is paid, and undoing brings the same date 
   await skipBill(last);
   await unskipBill(last);
   expect(await read()).toMatchObject({ nextDate: last.nextDate, date: last.date });
+  await clear();
+});
+
+test('an entry that pays a bill keeps the name and category the user gave it', async () => {
+  await addBill(bill({ name: 'Netflix' }));
+  const [netflix] = await listBills();
+  const [saved] = await saveLogs([draft({ item: 'Netflix for mom', category: id('Shopping'), billId: netflix!.id })]);
+  expect((await listLogs())[0]).toMatchObject({ item: 'Netflix for mom', category: id('Shopping'), billId: netflix!.id });
+  await replaceLog(saved!, draft({ item: 'Films', category: id('Entertainment'), billId: netflix!.id }));
+  expect((await listLogs())[0]).toMatchObject({ item: 'Films', category: id('Entertainment') });
   await clear();
 });
 
