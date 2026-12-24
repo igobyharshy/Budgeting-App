@@ -1,0 +1,56 @@
+import { useImperativeHandle, useRef } from 'react';
+import type { ReactNode, Ref } from 'react';
+
+import type { Mark } from '../parser/types';
+
+export type SentenceHandle = { focus: () => void; isEmpty: () => boolean };
+
+type Props = {
+  value: string;
+  marks: Mark[];
+  onChange: (text: string) => void;
+  onEnter: () => void;
+  ref?: Ref<SentenceHandle>;
+};
+
+/** A text box that shows, in the sentence itself, which words were understood. */
+export function SentenceField({ value, marks, onChange, onEnter, ref }: Props) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => ({
+    focus: () => area.current?.focus(),
+    isEmpty: () => !area.current?.value.trim(),
+  }), []);
+
+  const pieces: ReactNode[] = [];
+  let at = 0;
+  for (const m of marks) {
+    pieces.push(value.slice(at, m.start), <mark key={m.start} className={`read-${m.role}`}>{value.slice(m.start, m.end)}</mark>);
+    at = m.end;
+  }
+  pieces.push(value.slice(at));
+
+  return (
+    <div className="sentence">
+      {/* Sits exactly behind the text box and sets its height. */}
+      <div className="sentence-marks" aria-hidden="true">{pieces}{'\u200b'}</div>
+      <textarea
+        ref={area}
+        autoFocus
+        rows={1}
+        aria-label="What did you spend?"
+        placeholder="Lunch 240, SBI card"
+        value={value}
+        enterKeyHint="done"
+        autoCapitalize="sentences"
+        spellCheck={false}
+        onChange={e => onChange(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onEnter();
+          }
+        }}
+      />
+    </div>
+  );
+}
