@@ -15,6 +15,8 @@ const TYPE_LABEL: Record<AccountType, string> = {
   bank: 'Savings',
   credit: 'Credit Card',
   wallet: 'Wallet',
+  investment: 'Investment',
+  loan: 'Loan',
   cash: 'Cash',
 };
 

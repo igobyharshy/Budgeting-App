@@ -1,4 +1,4 @@
-export type AccountType = 'bank' | 'credit' | 'cash' | 'wallet';
+export type AccountType = 'bank' | 'credit' | 'cash' | 'wallet' | 'investment' | 'loan';
 
 export type ParserAccount = {
   id: string;

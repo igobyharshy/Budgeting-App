@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "@actual-app/crdt": "npm:@actual-app/crdt@3.1.4",
+    "postgres": "npm:postgres@4.3.0"
+  }
+}

@@ -28,6 +28,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@actual-app/crdt": "^3.1.4",
     "@axe-core/playwright": "^4.14.1",
     "@capacitor/cli": "^8.7.2",
     "@material-symbols/svg-500": "^0.51.0",
@@ -37,6 +38,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "postgres": "^4.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",

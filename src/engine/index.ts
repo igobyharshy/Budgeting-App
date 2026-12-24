@@ -1,13 +1,15 @@
 import * as actual from '@actual-app/api';
 
-import { CATEGORIES, INCOME_CATEGORY } from '../parser/vocabulary';
-import { idToTime, readMeta, timeToId, writeMeta } from './meta';
-import type { Account, Log, LogDraft, NewAccountInput } from './types';
+import { INCOME_CATEGORY } from '../parser/vocabulary';
+import { guessLook, HUES, TEMPLATE } from './looks';
+import { idToTime, plainNote, readLine, readMeta, timeToId, writeLine, writeMeta } from './meta';
+import type { Account, Category, Group, Log, LogDraft, NewAccountInput } from './types';
 
-export type { Account, Log, LogDraft, NewAccountInput } from './types';
+export type * from './types';
+export * from './bills';
+export * from './budget';
 
 const BUDGET_NAME = 'My budget';
-const HISTORY_DAYS = 400;
 
 export class OpenElsewhereError extends Error {}
 
@@ -21,19 +23,28 @@ type Row = {
   transfer_id: string | null;
   category: string | null;
   sort_order: number | null;
+  schedule: string | null;
+  'account.offbudget': boolean;
   'payee.name': string | null;
   'payee.transfer_acct': string | null;
 };
+type Engine = Awaited<ReturnType<typeof actual.init>>;
 
+export const send = ((...args: unknown[]) => (engine!.send as (...a: unknown[]) => unknown)(...args)) as Engine['send'];
+
+let engine: Engine | null = null;
 let currentBudget: string | null = null;
-let categoryIds = new Map<string, string>();
 let categoryNames = new Map<string, string>();
+let incomeId = '';
+/** Actual's own income category for opening balances. Reconciling uses it too. */
+let openingId = '';
 let incomeIds = new Set<string>();
 let transferPayees = new Map<string, string>();
+let offBudget = new Map<string, boolean>();
 
 /** Two tabs cannot hold the same database, so the second one says so instead of failing. */
 async function takeLock() {
-  if (!navigator.locks) return;
+  if (typeof navigator === 'undefined' || !navigator.locks) return;
   const isOurs = await new Promise<boolean>(resolve => {
     void navigator.locks.request('budget-open', { ifAvailable: true }, lock => {
       resolve(lock !== null);
@@ -44,10 +55,16 @@ async function takeLock() {
   if (!isOurs) throw new OpenElsewhereError();
 }
 
-async function createBudget({ send }: Engine) {
+/** Set by a test that starts the engine twice. */
+const noLock = typeof window === 'undefined';
+
+async function createBudget() {
   await actual.runImport(BUDGET_NAME, async () => {
-    const group = await actual.createCategoryGroup({ name: 'Spending' });
-    for (const name of CATEGORIES) await actual.createCategory({ name, group_id: group });
+    for (const { group, categories } of TEMPLATE) {
+      const id = await actual.createCategoryGroup({ name: group });
+      // Actual puts a new category at the top of its group.
+      for (const c of categories.filter(c => c.isStarter).reverse()) await actual.createCategory({ name: c.name, group_id: id });
+    }
   });
   await send('preferences/save', { id: 'numberFormat', value: 'comma-dot-in' });
   await send('preferences/save', { id: 'defaultCurrencyCode', value: 'INR' });
@@ -55,96 +72,240 @@ async function createBudget({ send }: Engine) {
   await actual.updateNote(`account-${cash}`, writeMeta(null, { type: 'cash', aliases: [] }));
 }
 
-type Engine = Awaited<ReturnType<typeof actual.init>>;
-
 export async function start(dataDir = '/documents') {
-  await takeLock();
-  const engine = await actual.init({ dataDir });
-  const budgets = await actual.getBudgets();
+  if (!noLock) await takeLock();
+  engine = await actual.init({ dataDir });
+  const budgets = (await actual.getBudgets()).filter(b => b.id);
   // After a restore there are two. The last one opened is the one in use.
   const budget = budgets.find(b => b.id === remembered()) ?? budgets[0];
   if (budget?.id) await actual.loadBudget(budget.id);
-  else await createBudget(engine);
-  currentBudget = budget?.id ?? (await actual.getBudgets())[0]?.id ?? null;
-  await refreshLookups();
+  else await createBudget();
+  await opened(budget?.id ?? (await actual.getBudgets()).find(b => b.id)?.id ?? null);
   // Asks the browser not to clear the budget when space runs low.
-  void navigator.storage?.persist?.();
+  if (typeof navigator !== 'undefined') void navigator.storage?.persist?.();
 }
 
 const OPEN_BUDGET = 'open-budget';
 const storage = () => (typeof localStorage === 'undefined' ? null : localStorage);
 const remembered = () => storage()?.getItem(OPEN_BUDGET);
 
-async function refreshLookups() {
-  const [categories, payees] = await Promise.all([actual.getCategories(), actual.getPayees()]);
+/** Call after another budget was loaded. */
+export async function opened(id: string | null) {
+  currentBudget = id;
+  if (id) storage()?.setItem(OPEN_BUDGET, id);
+  await refreshLookups();
+}
+export const openBudgetId = () => currentBudget;
+
+/** Reads what other calls need. Runs again whenever categories or accounts change. */
+export async function refreshLookups() {
+  const [categories, payees, accounts] = await Promise.all([actual.getCategories(), actual.getPayees(), actual.getAccounts()]);
   const real = categories.filter(c => 'group_id' in c && c.group_id);
-  categoryIds = new Map(real.map(c => [c.name, c.id]));
+  const income = real.filter(c => 'is_income' in c && c.is_income);
   categoryNames = new Map(real.map(c => [c.id, c.name]));
-  incomeIds = new Set(real.filter(c => 'is_income' in c && c.is_income).map(c => c.id));
+  incomeIds = new Set(income.map(c => c.id));
+  openingId = income.find(c => c.name.toLowerCase() === 'starting balances')?.id ?? '';
+  incomeId = income.find(c => c.name === INCOME_CATEGORY)?.id ?? income.find(c => c.id !== openingId)?.id ?? openingId;
   transferPayees = new Map(payees.flatMap(p => (p.transfer_acct ? [[p.transfer_acct, p.id] as const] : [])));
+  offBudget = new Map(accounts.map(a => [a.id, Boolean(a.offbudget)]));
+}
+export const incomeCategory = () => incomeId;
+export const isIncomeCategory = (id: string) => incomeIds.has(id);
+export const isOffBudget = (accountId: string) => offBudget.get(accountId) ?? false;
+
+export async function listNotes(): Promise<Map<string, string>> {
+  const { data } = (await actual.aqlQuery(actual.q('notes').select(['id', 'note']))) as { data: { id: string; note: string | null }[] };
+  return new Map(data.flatMap(n => (n.note ? [[n.id, n.note] as const] : [])));
 }
 
-export function listCategories(): string[] {
-  return [...categoryIds.keys()].filter(name => !incomeIds.has(categoryIds.get(name)!));
+/* Categories */
+
+/** Spending categories in the user's order. Income is not one of them. */
+export async function listGroups(): Promise<Group[]> {
+  const [groups, notes] = await Promise.all([actual.getCategoryGroups(), listNotes()]);
+  return groups
+    .filter(g => !g.is_income)
+    .map(g => ({
+      id: g.id,
+      name: g.name,
+      hidden: Boolean(g.hidden),
+      categories: (g.categories ?? []).map(c => ({ ...describeCategory(c, notes.get(c.id)), groupId: g.id })),
+    }));
 }
+
+function describeCategory(c: { id: string; name: string; hidden?: boolean }, note: string | undefined): Omit<Category, 'groupId'> {
+  const saved = readLine(note);
+  const guess = guessLook(c.name);
+  return {
+    id: c.id,
+    name: c.name,
+    hidden: Boolean(c.hidden),
+    key: typeof saved?.key === 'string' ? saved.key : null,
+    icon: typeof saved?.icon === 'string' ? saved.icon : guess.icon,
+    hue: typeof saved?.hue === 'number' && saved.hue in HUES ? saved.hue : guess.hue,
+  };
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function checkName(name: string, taken: { id: string; name: string }[], ownId?: string) {
+  if (!name.trim()) throw new Error('Give it a name.');
+  if (taken.some(t => t.id !== ownId && sameName(t.name, name))) throw new Error(`You already have “${name.trim()}”.`);
+}
+
+export async function addGroup(name: string): Promise<string> {
+  checkName(name, await listGroups());
+  const id = await actual.createCategoryGroup({ name: name.trim() });
+  // New groups go to the end, before income.
+  await send('category-group-move', { id, targetId: null });
+  return id;
+}
+
+export async function addCategory(name: string, groupId: string, look = guessLook(name)): Promise<string> {
+  const groups = await listGroups();
+  checkName(name, groups.flatMap(g => g.categories));
+  const id = await actual.createCategory({ name: name.trim(), group_id: groupId });
+  await send('category-move', { id, groupId, targetId: null });
+  await actual.updateNote(id, writeLine(null, look));
+  await refreshLookups();
+  return id;
+}
+
+export type CategoryEdit = { name: string; groupId: string; icon: string; hue: number; hidden: boolean };
+
+export async function editCategory(category: Category, edit: CategoryEdit) {
+  const groups = await listGroups();
+  checkName(edit.name, groups.flatMap(g => g.categories), category.id);
+  const notes = await listNotes();
+  // Remembers what it was called first, so words like "burger" still find it.
+  const key = category.key ?? category.name;
+  await actual.updateNote(category.id, writeLine(notes.get(category.id), { key, icon: edit.icon, hue: edit.hue }));
+  await actual.updateCategory(category.id, { name: edit.name.trim(), hidden: edit.hidden });
+  if (edit.groupId !== category.groupId) await send('category-move', { id: category.id, groupId: edit.groupId, targetId: null });
+  await refreshLookups();
+}
+
+/** The user's own note on a category. */
+export async function setCategoryNote(id: string, text: string) {
+  const saved = readLine((await listNotes()).get(id));
+  await actual.updateNote(id, saved ? writeLine(text, saved) : text.trim());
+}
+
+/** Its entries and its money go to `transferTo`. */
+export async function removeCategory(id: string, transferTo: string | null) {
+  await actual.deleteCategory(id, transferTo ?? undefined);
+  await refreshLookups();
+}
+/** Whether deleting it needs somewhere for its entries and money to go. */
+export const categoryIsUsed = (id: string) => send('must-category-transfer', { id }) as Promise<boolean>;
+
+export async function editGroup(id: string, name: string, hidden: boolean) {
+  checkName(name, await listGroups(), id);
+  await actual.updateCategoryGroup(id, { name: name.trim(), hidden });
+}
+export const removeGroup = async (id: string) => {
+  await actual.deleteCategoryGroup(id);
+  await refreshLookups();
+};
+
+/** Puts a category or group just before another, or last when `beforeId` is null. */
+export const moveCategory = (id: string, groupId: string, beforeId: string | null) => send('category-move', { id, groupId, targetId: beforeId });
+export const moveGroup = (id: string, beforeId: string | null) => send('category-group-move', { id, targetId: beforeId });
+
+/** Makes the budget hold exactly these template categories, keeping any that are in use. */
+export async function chooseCategories(names: ReadonlySet<string>) {
+  for (const { group, categories } of TEMPLATE) {
+    let groups = await listGroups();
+    let target = groups.find(g => sameName(g.name, group))?.id;
+    for (const c of categories) {
+      const existing = groups.flatMap(g => g.categories).find(x => sameName(x.name, c.name));
+      if (names.has(c.name) && !existing) {
+        target ??= await addGroup(group);
+        await addCategory(c.name, target, c.look);
+      } else if (!names.has(c.name) && existing && !(await categoryIsUsed(existing.id))) {
+        await removeCategory(existing.id, null);
+      }
+    }
+    groups = await listGroups();
+    const left = groups.find(g => sameName(g.name, group));
+    if (left && !left.categories.length) await removeGroup(left.id);
+  }
+}
+
+/* Accounts */
 
 export async function listAccounts(): Promise<Account[]> {
-  const accounts = (await actual.getAccounts()).filter(a => !a.closed);
+  const [accounts, notes] = await Promise.all([actual.getAccounts(), listNotes()]);
   return Promise.all(
-    accounts.map(async a => {
-      const [note, balance] = await Promise.all([readNote(a.id), actual.getAccountBalance(a.id)]);
-      return { id: a.id, name: a.name, balance, ...readMeta(note, a.name) };
-    }),
+    accounts.map(async a => ({
+      id: a.id,
+      name: a.name,
+      balance: await actual.getAccountBalance(a.id),
+      offBudget: Boolean(a.offbudget),
+      closed: Boolean(a.closed),
+      ...readMeta(notes.get(`account-${a.id}`), a.name),
+    })),
   );
 }
 
-async function readNote(accountId: string): Promise<string | null> {
-  const found = await actual.getNote(`account-${accountId}`);
-  return found?.note ?? null;
-}
+export const isTrackedOnly = (type: Account['type']) => type === 'investment' || type === 'loan';
 
-export async function addAccount({ name, type, bank }: NewAccountInput): Promise<string> {
-  const id = await actual.createAccount({ name }, 0);
+export async function addAccount({ name, type, bank, balance = 0 }: NewAccountInput): Promise<string> {
+  checkName(name, await actual.getAccounts());
+  const id = await actual.createAccount({ name: name.trim(), offbudget: isTrackedOnly(type) }, balance);
   await actual.updateNote(`account-${id}`, writeMeta(null, { type, bank, aliases: [] }));
   await refreshLookups();
   return id;
 }
 
-/** Only for accounts with nothing logged. Actual deletes those outright. */
-export async function removeUnusedAccount(id: string) {
+export async function renameAccount(id: string, name: string) {
+  checkName(name, await actual.getAccounts(), id);
+  await actual.updateAccount(id, { name: name.trim() });
+}
+
+/** Actual deletes an account that has no entries and hides one that has. */
+export async function closeAccount(id: string) {
   await actual.closeAccount(id);
   await refreshLookups();
 }
+export const reopenAccount = (id: string) => actual.reopenAccount(id);
 
 /** Remembers what the user calls an account. A phrase points to one account at a time. */
 export async function setAliases(account: Account, aliases: string[]) {
-  const note = await readNote(account.id);
-  await actual.updateNote(
-    `account-${account.id}`,
-    writeMeta(note, { type: account.type, bank: account.bank, aliases: [...new Set(aliases)] }),
-  );
+  const id = `account-${account.id}`;
+  const note = (await listNotes()).get(id);
+  await actual.updateNote(id, writeMeta(note, { type: account.type, bank: account.bank, aliases: [...new Set(aliases)] }));
 }
 
-const daysAgo = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const ADJUSTMENT = 'Balance adjustment';
+
+/**
+ * Makes an account match what the bank says. The difference goes to or comes
+ * from Ready to assign, as in Actual and YNAB. Returns the entry, if one was needed.
+ */
+export async function adjustBalance(accountId: string, actualBalance: number, date: string, time: string): Promise<string | null> {
+  const difference = actualBalance - (await actual.getAccountBalance(accountId));
+  if (difference === 0) return null;
+  const imported_id = timeToId(time);
+  await actual.addTransactions(accountId, [{
+    date, amount: difference, notes: ADJUSTMENT, imported_id, cleared: true,
+    category: isOffBudget(accountId) ? undefined : openingId || incomeId,
+  }]);
+  return findByKey(imported_id);
+}
+
+/* Entries */
 
 export async function listLogs(): Promise<Log[]> {
   const result = (await actual.aqlQuery(
-    actual
-      .q('transactions')
-      .filter({ date: { $gte: daysAgo(HISTORY_DAYS) }, starting_balance_flag: false })
-      .select([
-        'id', 'account', 'amount', 'notes', 'date', 'imported_id', 'transfer_id', 'category', 'sort_order',
-        'payee.name', 'payee.transfer_acct',
-      ]),
+    actual.q('transactions').filter({ starting_balance_flag: false }).select([
+      'id', 'account', 'amount', 'notes', 'date', 'imported_id', 'transfer_id', 'category', 'sort_order', 'schedule',
+      'account.offbudget', 'payee.name', 'payee.transfer_acct',
+    ]),
   )) as { data: Row[] };
 
   return result.data
-    // A transfer is two rows. The one that money left stands for both.
-    .filter(r => !(r['payee.transfer_acct'] && r.amount > 0))
+    .filter(r => !isSecondHalf(r))
     .map(r => ({ order: r.sort_order ?? 0, log: toLog(r) }))
     .sort(
       (a, b) =>
@@ -155,64 +316,88 @@ export async function listLogs(): Promise<Log[]> {
     .map(({ log }) => log);
 }
 
+/**
+ * A transfer is two rows, shown as one. The side in the budget stands for both,
+ * because it carries the category. Otherwise it is the side money left.
+ */
+function isSecondHalf(r: Row): boolean {
+  const other = r['payee.transfer_acct'];
+  if (!other || !r.transfer_id) return false;
+  const isOff = Boolean(r['account.offbudget']);
+  if (isOff !== isOffBudget(other)) return isOff;
+  return r.amount > 0 || (r.amount === 0 && r.account > other);
+}
+
 function toLog(r: Row): Log {
-  const toAccountId = r['payee.transfer_acct'];
-  const type = toAccountId ? 'transfer'
-    : r.category && incomeIds.has(r.category) ? 'income'
-    : r.amount > 0 ? 'refund'
-    : 'expense';
-  const payee = toAccountId ? null : r['payee.name'];
+  const other = r['payee.transfer_acct'];
+  const isIncome = r.category !== null && incomeIds.has(r.category);
+  const isAdjustment = r.category === openingId && openingId !== '';
+  const type = other ? 'transfer' : isIncome ? (r.amount >= 0 ? 'income' : 'expense') : r.amount > 0 ? 'refund' : 'expense';
+  const payee = other ? null : r['payee.name'];
+  const isOff = Boolean(r['account.offbudget']);
+  const isInside = other !== null && !isOff && !isOffBudget(other);
+  const counts = !isOff && !isInside;
   return {
     id: r.id,
     type,
     item: r.notes ?? payee ?? '',
     payee,
     amount: Math.abs(r.amount),
-    category: r.category ? (categoryNames.get(r.category) ?? null) : null,
-    accountId: r.account,
-    toAccountId,
+    category: r.category,
+    accountId: other && r.amount > 0 ? other : r.account,
+    toAccountId: other ? (r.amount > 0 ? r.account : other) : null,
     date: r.date,
     time: idToTime(r.imported_id),
+    billId: r.schedule,
+    effect: counts && !isIncome ? r.amount : 0,
+    needsCategory: counts && r.category === null,
+    isAdjustment,
   };
 }
 
+/** Whether a move between these two accounts takes money out of or into the budget. */
+export const crossesBudget = (from: string, to: string | null) => to !== null && isOffBudget(from) !== isOffBudget(to);
+
 function toRow(d: LogDraft) {
   if (!Number.isInteger(d.amount) || d.amount <= 0) throw new Error('Amount must be more than zero.');
+  if (d.category && !categoryNames.has(d.category)) throw new Error('That category is gone. Pick another.');
+  const shared = { notes: d.item, date: d.date, ...(d.billId ? { schedule: d.billId } : {}) };
   if (d.type === 'transfer') {
     if (!d.toAccountId || d.toAccountId === d.accountId) throw new Error('Choose two different accounts.');
-    const payee = transferPayees.get(d.toAccountId);
+    // Written from the side in the budget, so that the category lands there.
+    const isIntoBudget = isOffBudget(d.accountId) && !isOffBudget(d.toAccountId);
+    const [account, other, sign] = isIntoBudget ? [d.toAccountId, d.accountId, 1] : [d.accountId, d.toAccountId, -1];
+    const payee = transferPayees.get(other);
     if (!payee) throw new Error('That account cannot receive transfers.');
-    return { amount: -d.amount, payee, notes: d.item, date: d.date };
+    const category = !crossesBudget(d.accountId, d.toAccountId) ? undefined : isIntoBudget ? (d.category ?? incomeId) : (d.category ?? undefined);
+    return { account, row: { ...shared, amount: sign * d.amount, payee, category } };
   }
-  const category = d.type === 'income' ? INCOME_CATEGORY : d.category;
+  const isOff = isOffBudget(d.accountId);
   return {
-    amount: d.type === 'expense' ? -d.amount : d.amount,
-    notes: d.item,
-    date: d.date,
-    category: category ? categoryIds.get(category) : undefined,
+    account: d.accountId,
+    row: {
+      ...shared,
+      amount: d.type === 'expense' ? -d.amount : d.amount,
+      category: isOff ? undefined : d.type === 'income' ? (d.category && incomeIds.has(d.category) ? d.category : incomeId) : (d.category ?? undefined),
+      ...(d.payee ? { payee_name: d.payee } : {}),
+    },
   };
 }
 
 /** Saves the drafts and returns their ids, in the same order. */
 export async function saveLogs(drafts: LogDraft[]): Promise<string[]> {
   // Checked first, so that a bad draft cannot leave half a sentence saved.
-  const rows = drafts.map(d => ({
-    accountId: d.accountId,
-    imported_id: timeToId(d.time),
-    row: { ...toRow(d), ...(d.payee && d.type !== 'transfer' ? { payee_name: d.payee } : {}) },
-  }));
-  for (const { accountId, imported_id, row } of rows) {
-    await actual.addTransactions(accountId, [{ ...row, imported_id, cleared: true }], { runTransfers: true });
+  const rows = drafts.map(d => ({ ...toRow(d), key: timeToId(d.time) }));
+  for (const { account, row, key } of rows) {
+    await actual.addTransactions(account, [{ ...row, imported_id: key, cleared: true }], { runTransfers: true });
   }
-  const saved = (await actual.aqlQuery(
-    actual.q('transactions').filter({ imported_id: { $oneof: rows.map(r => r.imported_id) } }).select(['id', 'imported_id']),
-  )) as { data: { id: string; imported_id: string }[] };
-  const byKey = new Map(saved.data.map(r => [r.imported_id, r.id]));
-  return rows.map(r => {
-    const id = byKey.get(r.imported_id);
-    if (!id) throw new Error('The entry was not saved.');
-    return id;
-  });
+  return Promise.all(rows.map(r => findByKey(r.key)));
+}
+
+async function findByKey(key: string): Promise<string> {
+  const { data } = (await actual.aqlQuery(actual.q('transactions').filter({ imported_id: key }).select(['id']))) as { data: { id: string }[] };
+  if (!data[0]) throw new Error('The entry was not saved.');
+  return data[0].id;
 }
 
 export async function removeLogs(ids: string[]) {
@@ -226,28 +411,42 @@ export async function replaceLog(id: string, draft: LogDraft): Promise<string> {
   return next!;
 }
 
+/** Sorts one entry without touching anything else about it. */
+export const setLogCategory = (id: string, category: string) => actual.updateTransaction(id, { category });
+
+/** Opening balances and everything since, per account and month. For net worth. */
+export async function listMonthlyChanges(): Promise<{ month: string; accountId: string; amount: number }[]> {
+  const { data } = (await actual.aqlQuery(
+    actual.q('transactions').groupBy([{ $month: '$date' }, 'account']).select([
+      { month: { $month: '$date' } }, 'account', { amount: { $sum: '$amount' } },
+    ]),
+  )) as { data: { month: string; account: string; amount: number }[] };
+  return data.map(r => ({ month: r.month, accountId: r.account, amount: r.amount }));
+}
+
+/* Backups */
+
 /** A zip that Actual itself can open. */
 export const exportBackup = () => actual.exportBudget();
+
+export type BackupKind = 'actual' | 'ynab4' | 'ynab5';
+export const backupKind = (filename: string): BackupKind =>
+  /\.json$/i.test(filename) ? 'ynab5' : /\.ynab4(\.zip)?$/i.test(filename) ? 'ynab4' : 'actual';
 
 /**
  * Opens a backup in place of the current budget, which is kept.
  * Returns a function that goes back to it.
  */
-export async function restoreBackup(zip: ArrayBuffer, filename: string): Promise<() => Promise<void>> {
+export async function restoreBackup(file: ArrayBuffer, filename: string): Promise<() => Promise<void>> {
   const before = currentBudget;
-  const open = async (id: string) => {
-    currentBudget = id;
-    storage()?.setItem(OPEN_BUDGET, id);
-    await refreshLookups();
-  };
   const goBack = async () => {
     if (!before) return;
     await actual.loadBudget(before);
-    await open(before);
+    await opened(before);
   };
   try {
-    const { id } = await actual.importBudget(zip, { filename });
-    await open(id);
+    const { id } = await actual.importBudget(file, { filename, type: backupKind(filename) });
+    await opened(id);
   } catch (cause) {
     // The import closes the open budget before it reads the file.
     await goBack();
@@ -255,3 +454,5 @@ export async function restoreBackup(zip: ArrayBuffer, filename: string): Promise
   }
   return goBack;
 }
+
+export { plainNote };

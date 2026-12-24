@@ -39,5 +39,5 @@ export default defineConfig(({ mode }) => ({
     }),
   ],
   build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'tests/**/*.test.ts'] },
 }));
