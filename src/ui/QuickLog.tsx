@@ -1,27 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Account, LogDraft } from '../engine';
+import { pickCategory } from '../budget/pick';
+import { allCategories } from '../budget/plan';
+import * as engine from '../engine';
+import type { BudgetMonth, NewAccountInput } from '../engine';
 import { parseLog } from '../parser/parse';
-import type { AccountReading, Entry, Habit, NewAccount } from '../parser/types';
-import { fieldsFromEntry, otherParty, problemsIn, toDraft } from './draft';
+import { entryFromMessage, readBankMessage } from '../parser/sms';
+import type { AccountReading, Entry, NewAccount, ParsedLog } from '../parser/types';
+import { fieldsFromEntry, otherParty, problemsIn, takesCategory, toDraft } from './draft';
 import type { Fields } from './draft';
 import { AccountChips, EntryFields, WhenChips } from './EntryFields';
 import { dayLabel, inr, textToPaise } from './format';
 import { SentenceField } from './SentenceField';
 import type { SentenceHandle } from './SentenceField';
+import { useMonth, useStore } from './store';
 
-/** A phrase that was unclear until the user picked an account for it. */
-export type Learned = { phrase: string; accountId: string };
+type Reading = ParsedLog & { isMessage: boolean };
 
 type Props = {
   text: string;
   onText: (text: string) => void;
-  accounts: Account[];
-  categories: string[];
-  habits: ReadonlyMap<string, Habit>;
-  onSave: (drafts: LogDraft[], learned: Learned[]) => Promise<boolean>;
-  onCreateAccount: (account: NewAccount) => Promise<string | null>;
-  onOpenAccounts: () => void;
+  /** After saving, with the new entries' ids. */
+  onSaved: (ids: string[]) => void;
+  onAddAccount: () => void;
+  autoFocus?: boolean;
 };
 
 function noteFor(entry: Entry, isAccountTouched: boolean): string | null {
@@ -36,7 +38,24 @@ function noteFor(entry: Entry, isAccountTouched: boolean): string | null {
   return notes.join(' ') || null;
 }
 
-export function QuickLog({ text, onText, accounts, categories, habits, onSave, onCreateAccount, onOpenAccounts }: Props) {
+/** What the category will have left, which is the question behind most purchases. */
+function leftAfter(fields: Fields[], index: number, month: BudgetMonth | null, isCounted: (f: Fields) => boolean): { name: string; left: number } | null {
+  const f = fields[index]!;
+  if (!month || !f.category || f.type === 'refund' || !isCounted(f) || !f.date.startsWith(month.month)) return null;
+  const category = allCategories(month).find(c => c.id === f.category);
+  // Without a budget there is nothing to be left of.
+  if (!category || (category.budgeted === 0 && category.balance <= 0)) return null;
+  const spent = fields
+    .slice(0, index + 1)
+    .filter(o => o.category === f.category && isCounted(o) && o.type !== 'refund' && o.date.startsWith(month.month))
+    .reduce((sum, o) => sum + (textToPaise(o.amountText) ?? 0), 0);
+  return { name: category.name, left: category.balance - spent };
+}
+
+export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Props) {
+  const { accounts: everyAccount, categories, habits, today, run, notify } = useStore();
+  const accounts = useMemo(() => everyAccount.filter(a => !a.closed), [everyAccount]);
+  const month = useMonth(today.slice(0, 7));
   // Unsaid times mean "now", which is when the user started this sentence.
   const [now, setNow] = useState(() => new Date());
   const [changes, setChanges] = useState<Partial<Fields>[]>([]);
@@ -45,17 +64,23 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
   const card = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
 
-  const { entries, marks, negated } = useMemo(
-    () => parseLog(text, { now, accounts, habits }),
-    [text, now, accounts, habits],
-  );
-  const fields = entries.map((e, i): Fields => ({ ...fieldsFromEntry(e), ...changes[i] }));
+  const read = (value: string, at = now): Reading => {
+    const message = readBankMessage(value, at);
+    return message
+      ? { entries: [entryFromMessage(message, accounts, at)], marks: [], negated: false, isMessage: true }
+      : { ...parseLog(value, { now: at, accounts, habits }), isMessage: false };
+  };
+  const { entries, marks, negated, isMessage } = useMemo(() => read(text), [text, now, accounts, habits]);
+  const fields = entries.map((e, i): Fields => ({
+    ...fieldsFromEntry(e, pickCategory(e.category, `${e.item} ${e.payee ?? ''}`, categories)),
+    ...changes[i],
+  }));
   const problems = fields.map(problemsIn);
 
   const setText = (next: string) => {
     if (!text.trim()) setNow(new Date());
     // A correction stays with its entry until the number of entries changes.
-    const count = parseLog(next, { now, accounts, habits }).entries.length;
+    const count = read(next).entries.length;
     if (!next.trim() || count !== entries.length) setChanges([]);
     onText(next);
   };
@@ -86,8 +111,8 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
     saveButton.current?.focus();
   }, [hasAnswered, asksForAccount]);
   const create = async (account: NewAccount) => {
-    const id = await onCreateAccount(account);
-    if (id) answer(id);
+    const made = await run(() => engine.addAccount(account satisfies NewAccountInput));
+    if (made) answer(made.value);
   };
 
   const showProblem = () => {
@@ -98,18 +123,45 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
     target?.focus();
   };
 
+  /** The user picked an account for an unclear phrase, so next time it is known. */
+  const learn = async (): Promise<string> => {
+    const learned = new Map(
+      entries.flatMap((e, i) => {
+        const chosen = fields[i]!.accountId!;
+        return e.account.phrase && (isMessage || e.account.options.includes(chosen)) ? [[e.account.phrase, chosen] as const] : [];
+      }),
+    );
+    for (const [phrase, accountId] of learned) {
+      for (const account of await engine.listAccounts()) {
+        const others = account.aliases.filter(a => a !== phrase);
+        if (account.id === accountId) await engine.setAliases(account, [...others, phrase]);
+        else if (others.length !== account.aliases.length) await engine.setAliases(account, others);
+      }
+    }
+    const all = learned.size ? await engine.listAccounts() : [];
+    return [...learned].map(([phrase, id]) => ` “${phrase}” now means ${all.find(a => a.id === id)?.name}.`).join('');
+  };
+
   const save = async () => {
     if (!entries.length) return;
     if (problem) return showProblem();
-    const learned = entries.flatMap((e, i): Learned[] => {
-      const chosen = fields[i]!.accountId!;
-      return e.account.phrase && e.account.options.includes(chosen) ? [{ phrase: e.account.phrase, accountId: chosen }] : [];
-    });
+    const drafts = fields.map(f => toDraft(f, accounts));
+    const last = leftAfter(fields, fields.length - 1, month, f => takesCategory(f, accounts));
     // Emptied at once, so the next sentence can start and a second press saves nothing.
     setChanges([]);
     onText('');
     field.current?.focus();
-    if (await onSave(fields.map(toDraft), learned)) return;
+    const done = await run(async () => ({ ids: await engine.saveLogs(drafts), lesson: await learn() }));
+    if (done) {
+      const { ids, lesson } = done.value;
+      const sum = drafts.reduce((total, d) => total + d.amount, 0);
+      const left = last && fields.length === 1 ? (last.left >= 0 ? ` ${inr(last.left)} left in ${last.name}.` : ` ${last.name} is ${inr(-last.left)} over.`) : '';
+      notify({
+        text: `Saved ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(sum)}.${left}${lesson}`,
+        undo: () => run(() => engine.removeLogs(ids)),
+      });
+      return onSaved(ids);
+    }
     // Not saved: give the sentence back, unless a new one has been started.
     if (field.current?.isEmpty()) {
       setChanges(changes);
@@ -126,7 +178,7 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
 
   return (
     <section className="quick-log" aria-label="Log an expense">
-      <SentenceField ref={field} value={text} marks={marks} onChange={setText} onEnter={save} />
+      <SentenceField ref={field} value={text} marks={marks} onChange={setText} onEnter={() => void save()} autoFocus={autoFocus} />
 
       {negated && <p className="hint">Sounds like you didn’t buy it, so there’s nothing to log.</p>}
 
@@ -146,17 +198,15 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
                 key={i}
                 fields={f}
                 onChange={patch => change(i, patch)}
-                accounts={accounts}
-                categories={categories}
                 label={many ? f.item || `entry ${i + 1}` : ''}
-                note={noteFor(entries[i]!, changes[i]?.accountId !== undefined)}
+                note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={leftAfter(fields, i, month, x => takesCategory(x, accounts))} />}
                 parts={{ account: !sharesAccount, when: !sharesWhen, type: !many }}
               />
             ))}
           </div>
           {(sharesAccount || sharesWhen) && (
             <div className="chips shared">
-              {sharesAccount && <AccountChips fields={fields[0]!} onChange={p => change('all', p)} accounts={accounts} named={named} />}
+              {sharesAccount && <AccountChips fields={fields[0]!} onChange={p => change('all', p)} named={named} />}
               {sharesWhen && <WhenChips fields={fields[0]!} onChange={p => change('all', p)} named={named} />}
             </div>
           )}
@@ -172,7 +222,7 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
                 <button key={c.name} type="button" className="button tonal" onClick={() => void create(c)}>Add {c.name}</button>
               ))}
               {!reading?.options.length && (
-                <button type="button" className="button text" onClick={onOpenAccounts}>
+                <button type="button" className="button text" onClick={onAddAccount}>
                   {reading?.create.length ? 'Use another account' : 'Add an account'}
                 </button>
               )}
@@ -189,6 +239,19 @@ export function QuickLog({ text, onText, accounts, categories, habits, onSave, o
         </form>
       )}
     </section>
+  );
+}
+
+function Notes({ text, after }: { text: string | null; after: { name: string; left: number } | null }) {
+  return (
+    <>
+      {text}{text && after && ' '}
+      {after && (
+        <span className={after.left < 0 ? 'left-after over' : 'left-after'}>
+          {after.left < 0 ? `This puts ${after.name} ${inr(-after.left)} over.` : `Leaves ${inr(after.left)} in ${after.name}.`}
+        </span>
+      )}
+    </>
   );
 }
 

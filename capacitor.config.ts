@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'app.kharcha',
-  appName: 'Kharcha',
+  appId: 'app.spendwell',
+  appName: 'Spendwell',
   webDir: 'dist',
 };
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { dayLabel, inr, spending, textToPaise, timeLabel } from './format';
+import { dayLabel, dueLabel, inr, shortInr, textToPaise, textToSigned, timeLabel } from './format';
 
 test('rupees use Indian grouping', () => {
   expect(inr(10250000)).toBe('₹1,02,500');
@@ -19,7 +19,14 @@ test('days and times read naturally', () => {
   expect(dayLabel('2026-12-25', now)).toContain('2026');
   expect([timeLabel('00:05'), timeLabel('12:00'), timeLabel('21:30')]).toEqual(['12:05 am', '12:00 pm', '9:30 pm']);
 });
-test('only expenses and refunds change spending', () => {
-  const amount = 100;
-  expect((['expense', 'refund', 'income', 'transfer'] as const).map(type => spending({ type, amount }))).toEqual([100, -100, 0, 0]);
+test('a balance can be zero or below, an amount cannot', () => {
+  expect(['', '0', '0.00', '-1,200', '−50.5', '₹300', 'x'].map(textToSigned)).toEqual([0, 0, 0, -120000, -5050, 30000, null]);
+});
+test('due dates count days', () => {
+  expect(['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-29'].map(d => dueLabel(d, '2026-12-24'))).toEqual([
+    '2 days late', '1 day late', 'Due today', 'Due tomorrow', 'Due in 5 days',
+  ]);
+});
+test('axis amounts are short', () => {
+  expect([95000, 150000, 3500000, -12000000, 0].map(shortInr)).toEqual(['₹950', '₹1.5k', '₹35k', '-₹1.2L', '₹0']);
 });

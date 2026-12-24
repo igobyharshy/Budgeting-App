@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Kharcha</string>
-    <string name="title_activity_main">Kharcha</string>
-    <string name="package_name">app.kharcha</string>
-    <string name="custom_url_scheme">app.kharcha</string>
+    <string name="app_name">Spendwell</string>
+    <string name="title_activity_main">Spendwell</string>
+    <string name="package_name">app.spendwell</string>
+    <string name="custom_url_scheme">app.spendwell</string>
 </resources>

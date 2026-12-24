@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+import pkg from './package.json' with { type: 'json' };
 import { APP_NAME } from './src/app.config.ts';
 
 export default defineConfig(({ mode }) => ({
@@ -19,12 +20,12 @@ export default defineConfig(({ mode }) => ({
       manifest: {
         name: APP_NAME,
         short_name: APP_NAME,
-        description: 'Log an expense by saying it in one sentence.',
+        description: 'A budget you keep by saying what you spent.',
         lang: 'en-IN',
         display: 'standalone',
         start_url: './',
-        background_color: '#f9f9fc',
-        theme_color: '#f9f9fc',
+        background_color: '#f7faf4',
+        theme_color: '#f7faf4',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -38,6 +39,7 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ],
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
   test: { include: ['src/**/*.test.ts', 'tests/**/*.test.ts'] },
 }));

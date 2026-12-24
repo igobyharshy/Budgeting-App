@@ -1,6 +1,6 @@
 import * as actual from '@actual-app/api';
 
-import { listGroups, send } from '.';
+import { isOffBudget, listBills, listGroups, send } from '.';
 import type { Assignment, BudgetMonth, CategoryMonth, Target } from './types';
 
 type MonthCategory = { id: string; budgeted: number; spent: number; balance: number; carryover: boolean };
@@ -166,4 +166,34 @@ export async function holdForNextMonth(month: string, amount: number) {
 export async function monthBounds(): Promise<{ first: string; last: string }> {
   const months = await actual.getBudgetMonths();
   return { first: months[0]!, last: months.at(-1)! };
+}
+
+/**
+ * A target that follows bills covers every bill still running in its category.
+ * Call after bills change. Without any left, the target goes too.
+ */
+export async function refreshBillTargets() {
+  const month = localMonth();
+  const [targets, bills, schedules] = await Promise.all([listTargets(), listBills(), actual.getSchedules()]);
+  const byName = new Map(schedules.flatMap(s => (s.name ? [[s.name, s.id] as const] : [])));
+  for (const [categoryId, templates] of targets) {
+    if (!templates.every(t => t.type === 'schedule')) continue;
+    const old = readTarget(templates, byName);
+    if (old?.kind !== 'bills') continue;
+    const billIds = bills.filter(b => b.category === categoryId && !b.done && !b.isIncome).map(b => b.id);
+    await setTarget(categoryId, billIds.length ? { kind: 'bills', billIds } : null, month);
+  }
+}
+
+const localMonth = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** What came into and went out of the budget, with opening balances. For age of money. */
+export async function listFlows(): Promise<{ date: string; amount: number }[]> {
+  const { data } = (await actual.aqlQuery(
+    actual.q('transactions').filter({ 'account.offbudget': false }).select(['date', 'amount', 'payee.transfer_acct']),
+  )) as { data: { date: string; amount: number; 'payee.transfer_acct': string | null }[] };
+  return data.filter(r => r.amount !== 0 && !(r['payee.transfer_acct'] && !isOffBudget(r['payee.transfer_acct'])));
 }

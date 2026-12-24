@@ -1,6 +1,6 @@
 import * as actual from '@actual-app/api';
 
-import { incomeCategory, isIncomeCategory, isOffBudget, refreshLookups, saveLogs, send } from '.';
+import { incomeCategory, isIncomeCategory, isOffBudget, refreshBillTargets, refreshLookups, removeLogs, saveLogs, send } from '.';
 import type { Bill, BillDraft, LogDraft, Repeat } from './types';
 
 type RecurConfig = {
@@ -120,6 +120,7 @@ export async function addBill(draft: BillDraft): Promise<string> {
   const id = await actual.createSchedule(await toFields(draft));
   await setRule((await actual.getSchedules()).find(s => s.id === id)!.rule!, draft);
   await refreshLookups();
+  await refreshBillTargets();
   return id;
 }
 
@@ -132,14 +133,28 @@ export async function editBill(bill: Bill, draft: BillDraft) {
   await actual.updateSchedule(bill.id, isMoved ? { ...fields, date } : fields, isMoved);
   await setRule((await actual.getSchedules()).find(s => s.id === bill.id)!.rule!, draft);
   await refreshLookups();
+  await refreshBillTargets();
 }
 
-export const removeBill = (id: string) => actual.deleteSchedule(id);
+export async function removeBill(id: string) {
+  await actual.deleteSchedule(id);
+  await refreshBillTargets();
+}
 
 /** Moves on to the next date without logging anything. A one-time bill is finished. */
 export async function skipBill(bill: Bill) {
   if (bill.repeat === 'once') await send('schedule/update', { schedule: { id: bill.id, completed: true } });
   else await send('schedule/skip-next-date', { id: bill.id });
+  if (bill.repeat === 'once') await refreshBillTargets();
+}
+
+/** Takes back a payment or a skip. Actual works out the next date from today, so only for dates still to come. */
+export async function unskipBill(bill: Bill, paymentId?: string) {
+  if (paymentId) await removeLogs([paymentId]);
+  if (bill.repeat === 'once') {
+    await send('schedule/update', { schedule: { id: bill.id, completed: false } });
+    await refreshBillTargets();
+  } else await actual.updateSchedule(bill.id, { name: bill.name }, true);
 }
 
 /** Logs a payment and moves the bill on. */

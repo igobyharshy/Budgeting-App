@@ -10,11 +10,12 @@ type Props = {
   marks: Mark[];
   onChange: (text: string) => void;
   onEnter: () => void;
+  autoFocus?: boolean;
   ref?: Ref<SentenceHandle>;
 };
 
 /** A text box that shows, in the sentence itself, which words were understood. */
-export function SentenceField({ value, marks, onChange, onEnter, ref }: Props) {
+export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     focus: () => area.current?.focus(),
@@ -35,7 +36,7 @@ export function SentenceField({ value, marks, onChange, onEnter, ref }: Props) {
       <div className="sentence-marks" aria-hidden="true">{pieces}{'\u200b'}</div>
       <textarea
         ref={area}
-        autoFocus
+        autoFocus={autoFocus}
         rows={1}
         aria-label="What did you spend?"
         placeholder="Lunch 240, SBI card"

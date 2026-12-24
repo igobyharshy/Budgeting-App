@@ -229,6 +229,13 @@ export async function chooseCategories(names: ReadonlySet<string>) {
     groups = await listGroups();
     const left = groups.find(g => sameName(g.name, group));
     if (left && !left.categories.length) await removeGroup(left.id);
+    // Back in the order they were shown in, with the user's own ones after.
+    const own = new Map(left?.categories.map(c => [c.name.toLowerCase(), c.id]));
+    const first = left?.categories.find(c => !categories.some(t => sameName(t.name, c.name)))?.id ?? null;
+    for (const c of categories) {
+      const id = own.get(c.name.toLowerCase());
+      if (left && id) await moveCategory(id, left.id, first);
+    }
   }
 }
 

@@ -1,165 +1,64 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { APP_NAME } from '../app.config';
-import * as engine from '../engine';
-import type { Account, Log, LogDraft, NewAccountInput } from '../engine';
-import type { Habit } from '../parser/types';
-import { AccountsSheet } from './AccountsSheet';
-import { EditSheet } from './EditSheet';
-import { dateKey, inr, spending } from './format';
+import { AccountSheet } from './AccountSheets';
+import { AccountsPage } from './AccountsPage';
+import { BillsPage } from './BillsPage';
+import { BudgetPage } from './BudgetPage';
 import { Icon } from './Icon';
-import { Ledger } from './Ledger';
-import { saveFile } from './platform';
+import type { IconName } from './Icon';
+import { InsightsPage } from './InsightsPage';
+import { LogPage } from './LogPage';
 import { QuickLog } from './QuickLog';
-import type { Learned } from './QuickLog';
+import { link, useRoute } from './router';
+import type { Page } from './router';
+import { SettingsPage } from './SettingsPage';
+import { Sheet } from './Sheet';
+import { StoreProvider, useCloud, useStore } from './store';
+import { needsWelcome, Welcome } from './Welcome';
 
-type Status = 'opening' | 'ready' | 'elsewhere' | 'failed';
-type Notice = { text: string; undo?: () => Promise<void> };
+const TABS: { page: Page; label: string; icon: IconName; active: IconName }[] = [
+  { page: 'log', label: 'Log', icon: 'logPage', active: 'logPageFill' },
+  { page: 'budget', label: 'Budget', icon: 'budget', active: 'budgetFill' },
+  { page: 'bills', label: 'Bills', icon: 'bills', active: 'billsFill' },
+  { page: 'accounts', label: 'Accounts', icon: 'account', active: 'accountFill' },
+  { page: 'insights', label: 'Insights', icon: 'chart', active: 'chartFill' },
+];
 
-const EXAMPLES = ['Auto 80 cash', 'Lunch 240 with my SBI card', '2 coffees 180 each, HDFC credit card', 'Kal petrol 500 cash'];
+export const App = () => <StoreProvider><Shell /></StoreProvider>;
 
-// React runs effects twice in development; the engine must start once.
-let starting: Promise<void> | null = null;
+function Shell() {
+  const { status, notice, notify, accounts, logs, today } = useStore();
+  const { page, args } = useRoute();
+  const cloud = useCloud();
+  const [isLogging, setIsLogging] = useState(false);
+  const [isAddingAccount, setIsAddingAccount] = useState(false);
+  const [isWelcomeDone, setIsWelcomeDone] = useState(false);
+  const isOnTop = (page !== 'settings' && args.length === 0) || (page === 'budget' && args.length < 2) || (page === 'insights' && args.length < 2);
 
-export function App() {
-  const [status, setStatus] = useState<Status>('opening');
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [logs, setLogs] = useState<Log[]>([]);
-  const [text, setText] = useState('');
-  const [editing, setEditing] = useState<Log | null>(null);
-  const [showsAccounts, setShowsAccounts] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
-
-  const refresh = useCallback(async () => {
-    const [nextAccounts, nextLogs] = await Promise.all([engine.listAccounts(), engine.listLogs()]);
-    setAccounts(nextAccounts);
-    setLogs(nextLogs);
+  useEffect(() => {
+    // The keyboard makes the page shorter. The navigation bar would only take what is left.
+    let tallest = innerHeight;
+    let width = innerWidth;
+    const measure = () => {
+      if (innerWidth !== width) tallest = 0;
+      width = innerWidth;
+      tallest = Math.max(tallest, innerHeight);
+      document.documentElement.toggleAttribute('data-keyboard', innerHeight < tallest - 150);
+    };
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, []);
-
   useEffect(() => {
-    starting ??= engine.start();
-    starting.then(refresh).then(
-      () => setStatus('ready'),
-      error => {
-        console.error(error);
-        setStatus(error instanceof engine.OpenElsewhereError ? 'elsewhere' : 'failed');
-      },
-    );
-  }, [refresh]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), notice.undo ? 8000 : 5000);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  /** Runs a change, then reloads. Says so when it did not work. */
-  const run = useCallback(
-    async <T,>(work: () => Promise<T>): Promise<{ value: T } | null> => {
-      try {
-        const value = await work();
-        await refresh();
-        return { value };
-      } catch (error) {
-        console.error(error);
-        setNotice({ text: `That didn’t work. ${error instanceof Error ? error.message : 'Try again.'}` });
-        await refresh().catch(() => undefined);
-        return null;
-      }
-    },
-    [refresh],
-  );
-
-  const learn = async (learned: Learned[]) => {
-    const byPhrase = new Map(learned.map(l => [l.phrase, l.accountId]));
-    for (const [phrase, accountId] of byPhrase) {
-      for (const account of await engine.listAccounts()) {
-        const others = account.aliases.filter(a => a !== phrase);
-        if (account.id === accountId) await engine.setAliases(account, [...others, phrase]);
-        else if (others.length !== account.aliases.length) await engine.setAliases(account, others);
-      }
-    }
-    return [...byPhrase];
-  };
-
-  const save = async (drafts: LogDraft[], learned: Learned[]) => {
-    const done = await run(async () => {
-      const ids = await engine.saveLogs(drafts);
-      return { ids, learned: await learn(learned) };
-    });
-    if (!done) return false;
-    const { ids, learned: known } = done.value;
-    setFresh(new Set(ids));
-    const total = drafts.reduce((sum, d) => sum + d.amount, 0);
-    const lesson = known
-      .map(([phrase, id]) => ` “${phrase}” now means ${accounts.find(a => a.id === id)?.name}.`)
-      .join('');
-    setNotice({
-      text: `Saved ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(total)}.${lesson}`,
-      undo: async () => {
-        await run(() => engine.removeLogs(ids));
-      },
-    });
-    return true;
-  };
-
-  const saveEdit = async (log: Log, draft: LogDraft) => {
-    setEditing(null);
-    const done = await run(() => engine.replaceLog(log.id, draft));
-    if (!done) return;
-    setFresh(new Set([done.value]));
-    setNotice({ text: 'Changes saved.', undo: async () => void (await run(() => engine.replaceLog(done.value, log))) });
-  };
-
-  const remove = async (log: Log) => {
-    setEditing(null);
-    const done = await run(() => engine.removeLogs([log.id]));
-    if (done) setNotice({ text: `Deleted ${log.item || 'entry'}.`, undo: async () => void (await run(() => engine.saveLogs([log]))) });
-  };
-
-  const addAccount = async (account: NewAccountInput) => (await run(() => engine.addAccount(account)))?.value ?? null;
-
-  const exportBackup = async () => {
-    try {
-      const saved = await saveFile(`${APP_NAME.toLowerCase()}-${dateKey(new Date())}.zip`, await engine.exportBackup());
-      if (saved) setNotice({ text: 'Backup saved. Actual Budget can open it too.' });
-    } catch (error) {
-      console.error(error);
-      setNotice({ text: 'The backup couldn’t be made. Try again.' });
-    }
-  };
-
-  const restore = async (file: File) => {
-    setShowsAccounts(false);
-    const done = await run(async () => engine.restoreBackup(await file.arrayBuffer(), file.name));
-    if (done) setNotice({ text: 'Backup restored.', undo: async () => void (await run(done.value)) });
-  };
-
-  const habits = useMemo(() => {
-    const map = new Map<string, Habit>();
-    for (const log of logs) {
-      const key = log.item.toLowerCase();
-      if (log.type !== 'transfer' && key && !map.has(key)) map.set(key, { category: log.category ?? undefined, accountId: log.accountId });
-    }
-    return map;
-  }, [logs]);
-  const usedIds = useMemo(() => new Set(logs.flatMap(l => (l.toAccountId ? [l.accountId, l.toAccountId] : [l.accountId]))), [logs]);
-  const categories = useMemo(() => (status === 'ready' ? engine.listCategories() : []), [status]);
-
-  const today = new Date();
-  const month = dateKey(today).slice(0, 7);
-  const spent = logs.filter(l => l.date.startsWith(month)).reduce((sum, l) => sum + spending(l), 0);
-
-  const page = useRef<HTMLElement>(null);
-  // A new entry can land above or below what is on screen.
-  useEffect(() => {
-    page.current?.querySelector('.fresh')?.scrollIntoView({ block: 'nearest' });
-  }, [fresh]);
+    document.title = `${page === 'log' ? '' : `${page[0]!.toUpperCase()}${page.slice(1)}, `}${APP_NAME}`;
+    // A new page starts at its top.
+    document.querySelector('.page')?.scrollTo(0, 0);
+  }, [page, args.join('/')]);
 
   if (status === 'elsewhere' || status === 'failed') {
     return (
       <main className="blocked">
+        <Icon name="mark" className="empty-mark" />
         <h1>{status === 'elsewhere' ? `${APP_NAME} is open in another tab` : `${APP_NAME} couldn’t open your budget`}</h1>
         <p>
           {status === 'elsewhere'
@@ -170,95 +69,75 @@ export function App() {
       </main>
     );
   }
+  if (status === 'opening') {
+    return <main className="opening" aria-busy="true"><Icon name="mark" className="loading-mark" /><p>Opening your budget</p></main>;
+  }
 
-  return (
-    <div className="app" aria-busy={status === 'opening'}>
-      <header className="app-bar">
-        <h1>{APP_NAME}</h1>
-        {status === 'ready' && logs.length > 0 && (
-          <p><strong>{inr(spent)}</strong> spent in {today.toLocaleDateString('en-IN', { month: 'long' })}</p>
-        )}
-        <button type="button" className="icon-button" aria-label="Accounts" disabled={status !== 'ready'} onClick={() => setShowsAccounts(true)}>
-          <Icon name="account" />
-        </button>
-      </header>
-
-      <div className="dock">
-        {status === 'ready' ? (
-          <QuickLog
-            text={text}
-            onText={setText}
-            accounts={accounts}
-            categories={categories}
-            habits={habits}
-            onSave={save}
-            onCreateAccount={addAccount}
-            onOpenAccounts={() => setShowsAccounts(true)}
-          />
-        ) : (
-          <p className="hint opening">Opening your budget…</p>
-        )}
-      </div>
-
-      <main ref={page} className="page">
-        {status === 'ready' && logs.length === 0 && (
-          <div className="empty">
-            <h2>Say it the way you’d text a friend</h2>
-            <p>Type it, or dictate with your keyboard’s mic. You check what was understood before anything is saved.</p>
-            <ul>
-              {EXAMPLES.map(example => (
-                <li key={example}>
-                  <button type="button" className="example" onClick={() => setText(example)}>{example}</button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <Ledger logs={logs} accounts={accounts} onOpen={setEditing} fresh={fresh} />
-      </main>
-
-      <div className="snackbar-area" role="status">
-        {notice && (
-          <div className="snackbar">
-            <span>{notice.text}</span>
-            {notice.undo && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNotice(null);
-                  void notice.undo!();
-                }}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {editing && (
-        <EditSheet
-          key={editing.id}
-          log={editing}
-          accounts={accounts}
-          categories={categories}
-          onSave={draft => void saveEdit(editing, draft)}
-          onDelete={() => void remove(editing)}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {showsAccounts && (
-        <AccountsSheet
-          accounts={accounts}
-          usedIds={usedIds}
-          onAdd={addAccount}
-          onRemove={a => void run(() => engine.removeUnusedAccount(a.id))}
-          onAliases={(a, aliases) => void run(() => engine.setAliases(a, aliases))}
-          onExport={() => void exportBackup()}
-          onRestore={file => void restore(file)}
-          onClose={() => setShowsAccounts(false)}
-        />
+  const snackbar = (
+    <div className="snackbar-area" role="status">
+      {notice && (
+        <div className="snackbar" key={notice.text}>
+          <span>{notice.text}</span>
+          {notice.undo && (
+            <button type="button" onClick={() => { notify(null); void notice.undo!(); }}>Undo</button>
+          )}
+        </div>
       )}
     </div>
+  );
+
+  if (!isWelcomeDone && needsWelcome(accounts, logs)) return <>{<Welcome onDone={() => setIsWelcomeDone(true)} />}{snackbar}</>;
+
+  return (
+    <div className={`app app-${page}`} data-top={isOnTop || undefined}>
+      <nav className="nav" aria-label="Main">
+        <button type="button" className="fab rail-fab" onClick={() => setIsLogging(true)} hidden={page === 'log'}><Icon name="add" />Log</button>
+        <ul>
+          {TABS.map(t => {
+            const isActive = t.page === page;
+            return (
+              <li key={t.page}>
+                <a className="nav-item" aria-current={isActive ? 'page' : undefined} {...link(t.page === 'log' ? '#/' : `#/${t.page}`)}>
+                  <span className="nav-icon"><Icon name={isActive ? t.active : t.icon} /></span>
+                  <span>{t.label}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+        <a className="nav-item rail-settings" aria-current={page === 'settings' ? 'page' : undefined} {...link('#/settings')}>
+          <span className="nav-icon">
+            <Icon name={page === 'settings' ? 'settingsFill' : 'settings'} />
+            {(cloud.status === 'signed-out' || cloud.status === 'replaced') && <span className="badge" />}
+          </span>
+          <span>Settings</span>
+        </a>
+      </nav>
+
+      <div className="screen">
+        {page === 'log' && <LogPage onAddAccount={() => setIsAddingAccount(true)}>{snackbar}</LogPage>}
+        {page === 'budget' && <BudgetPage month={args[0] ?? today.slice(0, 7)} categoryId={args[1]} />}
+        {page === 'bills' && <BillsPage />}
+        {page === 'accounts' && <AccountsPage accountId={args[0]} onAdd={() => setIsAddingAccount(true)} />}
+        {page === 'insights' && <InsightsPage month={args[0] ?? today.slice(0, 7)} />}
+        {page === 'settings' && <SettingsPage />}
+        {page !== 'log' && page !== 'settings' && isOnTop && (
+          <button type="button" className="fab" onClick={() => setIsLogging(true)}><Icon name="add" />Log</button>
+        )}
+        {page !== 'log' && snackbar}
+      </div>
+
+      {isLogging && <LogSheet onClose={() => setIsLogging(false)} onAddAccount={() => setIsAddingAccount(true)} />}
+      {isAddingAccount && <AccountSheet onClose={() => setIsAddingAccount(false)} />}
+    </div>
+  );
+}
+
+function LogSheet({ onClose, onAddAccount }: { onClose: () => void; onAddAccount: () => void }) {
+  const [text, setText] = useState('');
+  return (
+    <Sheet title="Log" onClose={onClose}>
+      <QuickLog text={text} onText={setText} onSaved={onClose} onAddAccount={onAddAccount} autoFocus />
+    </Sheet>
   );
 }

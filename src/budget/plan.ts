@@ -67,10 +67,6 @@ export function planUsualSpending(month: BudgetMonth, past: BudgetMonth[]): Plan
   return raiseTo(month, c => (used.length ? Math.ceil(Math.max(0, totals.get(c.id) ?? 0) / used.length / 100) * 100 : 0));
 }
 
-/** Puts back what a plan changed. */
-export const undoPlan = (month: BudgetMonth, plan: Plan): Assignment[] =>
-  plan.assignments.map(({ categoryId }) => ({ categoryId, amount: allCategories(month).find(c => c.id === categoryId)!.budgeted }));
-
 export const READY = 'ready';
 
 /** Moves money between two categories, or to or from Ready to assign. */

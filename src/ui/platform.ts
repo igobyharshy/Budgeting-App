@@ -1,6 +1,8 @@
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
+import { goBack } from './router';
+
 /** Hands the user a file. Resolves to false when they back out. */
 export async function saveFile(name: string, data: Uint8Array): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
@@ -23,12 +25,12 @@ export async function saveFile(name: string, data: Uint8Array): Promise<boolean>
   return true;
 }
 
-/** Android's Back closes an open sheet first, then leaves the app. */
+/** Android's Back closes an open sheet, then goes back through the pages, then leaves the app. */
 export function handleBackButton() {
   if (!Capacitor.isNativePlatform()) return;
   void NativeApp.addListener('backButton', () => {
-    const sheet = document.querySelector('dialog[open]');
+    const sheet = [...document.querySelectorAll('dialog[open]')].at(-1);
     if (sheet) sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
-    else void NativeApp.minimizeApp();
+    else if (!goBack()) void NativeApp.minimizeApp();
   });
 }

@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { BudgetMonth, CategoryMonth, Log } from '../engine/types';
 import {
   addMonths, ageOfMoney, lastDay, lastMonths, move, netWorth, planLikeLastMonth, planTargets, planUsualSpending, READY, shortBy, sources, spentByCategory, standing,
-  totalsByMonth, undoPlan,
+  totalsByMonth,
 } from './plan';
 
 const category = (id: string, over: Partial<CategoryMonth> = {}): CategoryMonth => ({
@@ -23,7 +23,6 @@ test('targets fill in order and stop when the money runs out', () => {
   const m = month(1000, [category('rent', { needed: 700, budgeted: 200 }), category('food', { needed: 900 }), category('fun', { needed: 100 })]);
   const plan = planTargets(m);
   expect(plan).toEqual({ assignments: [{ categoryId: 'rent', amount: 700 }, { categoryId: 'food', amount: 500 }], total: 1000, missing: 500 });
-  expect(undoPlan(m, plan)).toEqual([{ categoryId: 'rent', amount: 200 }, { categoryId: 'food', amount: 0 }]);
 });
 
 test('a plan never lowers a category, and assigns nothing when Ready to assign is negative', () => {

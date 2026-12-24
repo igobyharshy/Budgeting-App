@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
 
-import type { Account } from '../engine';
 import type { EntryType } from '../parser/types';
+import { takesCategory } from './draft';
 import type { Fields } from './draft';
 import { dayLabel, timeLabel, TYPE_LABEL } from './format';
-import { Icon } from './Icon';
+import { CategoryIcon, Icon } from './Icon';
 import type { IconName } from './Icon';
+import { CategoryOptions } from './parts';
+import { useStore } from './store';
 
-function Chip({ icon, label, missing, children }: { icon: IconName; label: string; missing?: boolean; children: ReactNode }) {
+function Chip({ icon, label, missing, children }: { icon: IconName | ReactNode; label: string; missing?: boolean; children: ReactNode }) {
   return (
     <span className={missing ? 'chip chip-missing' : 'chip'}>
-      <Icon name={icon} />
+      {typeof icon === 'string' ? <Icon name={icon as IconName} /> : icon}
       <span className="chip-label" aria-hidden="true">{label}</span>
       {children}
     </span>
@@ -28,18 +30,18 @@ const openPicker = (e: { currentTarget: HTMLInputElement }) => {
 type Props = {
   fields: Fields;
   onChange: (change: Partial<Fields>) => void;
-  accounts: Account[];
-  categories: string[];
   /** Hidden when several entries share one account and date, shown below them once. */
   parts?: { account?: boolean; when?: boolean; type?: boolean };
   /** Names this entry's controls when there are several. */
   label?: string;
-  note?: string | null;
+  note?: ReactNode;
 };
 
-export function EntryFields({ fields: f, onChange, accounts, categories, parts, label = '', note }: Props) {
+export function EntryFields({ fields: f, onChange, parts, label = '', note }: Props) {
+  const { accounts, groups, categoryById } = useStore();
   const show = { account: true, when: true, type: true, ...parts };
   const named = (name: string) => (label ? `${name}, ${label}` : name);
+  const category = f.category ? categoryById.get(f.category) : undefined;
   return (
     <div className="entry">
       <div className="entry-main">
@@ -68,15 +70,16 @@ export function EntryFields({ fields: f, onChange, accounts, categories, parts, 
       </div>
       {note && <p className="entry-note">{note}</p>}
       <div className="chips">
-        {(f.type === 'expense' || f.type === 'refund') && (
-          <Chip icon="category" label={f.category ?? 'No category'}>
-            <select aria-label={named('Category')} value={f.category ?? ''} onChange={e => onChange({ category: e.target.value || null })}>
-              <option value="">No category</option>
-              {categories.map(c => <option key={c}>{c}</option>)}
+        {takesCategory(f, accounts) && (
+          <Chip icon={category ? <CategoryIcon icon={category.icon} hue={category.hue} size="s" /> : 'category'} label={category?.name ?? 'Pick a category'}>
+            <select aria-label={named('Category')} value={category?.id ?? ''} onChange={e => onChange({ category: e.target.value || null })}>
+              <option value="">No category yet</option>
+              {category?.hidden && <option value={category.id}>{category.name}</option>}
+              <CategoryOptions groups={groups} />
             </select>
           </Chip>
         )}
-        {show.account && <AccountChips fields={f} onChange={onChange} accounts={accounts} named={named} />}
+        {show.account && <AccountChips fields={f} onChange={onChange} named={named} />}
         {show.when && <WhenChips fields={f} onChange={onChange} named={named} />}
         {show.type && (
           <Chip icon="type" label={TYPE_LABEL[f.type]}>
@@ -92,7 +95,8 @@ export function EntryFields({ fields: f, onChange, accounts, categories, parts, 
 
 type ChipsProps = Pick<Props, 'fields' | 'onChange'> & { named?: (name: string) => string };
 
-export function AccountChips({ fields: f, onChange, accounts, named = n => n }: ChipsProps & { accounts: Account[] }) {
+export function AccountChips({ fields: f, onChange, named = n => n }: ChipsProps) {
+  const { accounts } = useStore();
   const isTransfer = f.type === 'transfer';
   const pick = (key: 'accountId' | 'toAccountId', name: string, prefix: string) => {
     const chosen = accounts.find(a => a.id === f[key]);
@@ -100,7 +104,7 @@ export function AccountChips({ fields: f, onChange, accounts, named = n => n }: 
       <Chip icon="account" label={chosen ? prefix + chosen.name : 'Which account?'} missing={!chosen}>
         <select data-field={key} aria-label={named(name)} value={f[key] ?? ''} onChange={e => onChange({ [key]: e.target.value })}>
           {!chosen && <option value="" disabled>Choose an account</option>}
-          {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          {accounts.filter(a => !a.closed || a.id === f[key]).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
       </Chip>
     );

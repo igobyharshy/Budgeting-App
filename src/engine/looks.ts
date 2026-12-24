@@ -32,7 +32,7 @@ export const TEMPLATE: { group: string; categories: { name: string; look: Look; 
     group: 'Savings',
     categories: [
       { name: 'Emergency fund', look: { icon: 'shield', hue: 3 }, isStarter: true },
-      { name: 'Big purchase', look: { icon: 'phone', hue: 5 } },
+      { name: 'Big purchase', look: { icon: 'party', hue: 5 } },
     ],
   },
 ];

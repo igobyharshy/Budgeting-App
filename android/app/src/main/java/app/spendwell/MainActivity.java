@@ -1,4 +1,4 @@
-package app.kharcha;
+package app.spendwell;
 
 import com.getcapacitor.BridgeActivity;
 
