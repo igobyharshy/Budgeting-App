@@ -15,6 +15,7 @@ import { Empty, SettingsButton, TopBar } from './parts';
 import { QuickLog } from './QuickLog';
 import { go, href, link } from './router';
 import { useMonth, useStore } from './store';
+import { UpdateCard } from './Updates';
 
 const EXAMPLES = ['Auto 80 cash', 'Lunch 240 with my SBI card', '2 coffees 180 each, HDFC credit card', 'Kal petrol 500 cash'];
 const SHOWN_NEEDS = 3;
@@ -145,6 +146,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
             <span><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today)}</span><Icon name="next" />
           </a>
         )}
+        {!isPC && !isFiltered && <UpdateCard />}
         {!isPC && !isFiltered && needsList}
 
         {isUnsortedView && (

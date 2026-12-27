@@ -17,6 +17,7 @@ import type { Page } from './router';
 import { SettingsPage } from './SettingsPage';
 import { Sheet } from './Sheet';
 import { StoreProvider, useCloud, useStore } from './store';
+import { UpdateRailItem, Updates, UpdateSnackbar } from './Updates';
 import { needsWelcome, Welcome } from './Welcome';
 
 /** Four fit under a thumb. On a phone Insights opens from the month on the Log page. */
@@ -93,14 +94,14 @@ function Shell() {
 
   const snackbar = (
     <div className="snackbar-area" role="status">
-      {notice && (
+      {notice ? (
         <div className="snackbar" key={notice.text}>
           <span>{notice.text}</span>
           {notice.undo && (
             <button type="button" onClick={() => { notify(null); void notice.undo!(); }}>Undo</button>
           )}
         </div>
-      )}
+      ) : page !== 'settings' && <UpdateSnackbar />}
     </div>
   );
 
@@ -130,6 +131,7 @@ function Shell() {
         </ul>
         {isPC && (
           <div className="nav-end">
+            <UpdateRailItem />
             <button type="button" className="nav-item" title="Find anything (Ctrl+K)" onClick={() => setTool('find')}>
               <span className="nav-icon"><Icon name="search" /></span><span className="nav-label">Find</span><kbd>Ctrl K</kbd>
             </button>
@@ -157,6 +159,7 @@ function Shell() {
         {page !== 'log' && snackbar}
       </div>
 
+      <Updates />
       {isLogging && <LogSheet onClose={() => setIsLogging(false)} onAddAccount={() => setIsAddingAccount(true)} />}
       {isAddingAccount && <AccountSheet onClose={() => setIsAddingAccount(false)} />}
       {tool === 'find' && <Palette onClose={() => setTool(null)} onLog={startLog} onKeys={() => setTimeout(() => setTool('keys'))} />}

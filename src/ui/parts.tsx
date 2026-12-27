@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Sheet } from './Sheet';
 import { goUp, link } from './router';
+import { useUpdates } from './updater';
 
 /**
  * The bar at the top of a page: an app bar on a phone, and on a computer the
@@ -26,9 +27,17 @@ export function TopBar({ title, up, children }: { title: ReactNode; /** The page
 }
 
 /** The sidebar has it on a computer. */
-export const SettingsButton = () => useIsPC() ? null : (
-  <a className="icon-button" aria-label="Settings" {...link('#/settings')}><Icon name="settings" /></a>
-);
+export function SettingsButton() {
+  const isPC = useIsPC();
+  const hasUpdate = Boolean(useUpdates()?.latest);
+  if (isPC) return null;
+  return (
+    <a className="icon-button settings-button" aria-label={hasUpdate ? 'Settings, update available' : 'Settings'} {...link('#/settings')}>
+      <Icon name="settings" />
+      {hasUpdate && <span className="update-dot" />}
+    </a>
+  );
+}
 
 /** Previous, the month, next. The name keeps its width, so the arrows stay where they are. */
 export function MonthSwitch({ label, onPrevious, onNext, onNow }: { label: string; onPrevious: (() => void) | null; onNext: (() => void) | null; /** Back to this month, when it is another one. */ onNow: (() => void) | null }) {

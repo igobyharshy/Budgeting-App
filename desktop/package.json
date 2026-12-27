@@ -1,7 +1,7 @@
 {
   "name": "spendwell-desktop",
   "productName": "Spendwell",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "description": "A budget you keep by saying what you spent.",
   "author": "Spendwell",
   "private": true,
@@ -21,6 +21,8 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "updates.cjs",
       "icon.png",
       {
         "from": "../dist",
@@ -49,5 +51,8 @@
     "portable": {
       "artifactName": "${productName}-Portable-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

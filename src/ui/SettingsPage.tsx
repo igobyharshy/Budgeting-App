@@ -18,6 +18,8 @@ import { ACCENTS, setLook, useLook } from './theme';
 import type { Accent, Style, Theme } from './theme';
 
 const ACCENT_NAMES = Object.fromEntries(ACCENTS.map(a => [a, a[0]!.toUpperCase() + a.slice(1)])) as Record<Accent, string>;
+import { UpdateSettings } from './Updates';
+import { useUpdates } from './updater';
 
 type Open = 'sync' | 'password' | 'sign-out' | 'delete' | 'licences' | 'replaced' | null;
 
@@ -47,6 +49,8 @@ export function SettingsPage() {
   const [isRestoring, setIsRestoring] = useState<File | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const isOn = state.status !== 'off';
+  // The version is under Updates then.
+  const isUpdatable = useUpdates() !== null;
 
   const backUp = async () => {
     const done = await run(engine.exportBackup);
@@ -140,9 +144,10 @@ export function SettingsPage() {
           </ul>
           <input ref={picker} type="file" hidden aria-label="Backup file" accept=".zip,.json,.ynab4,application/zip,application/json" onChange={e => { setIsRestoring(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </section>
+        <UpdateSettings />
         <section className="list-section" aria-labelledby="set-about">
           <h2 id="set-about">About</h2>
-          <ul className="group"><li><ListRow icon="mark" label={`${APP_NAME} ${__APP_VERSION__}`} detail="Built on Actual Budget. Licences" onClick={() => setOpen('licences')} /></li></ul>
+          <ul className="group"><li><ListRow icon="mark" label={isUpdatable ? APP_NAME : `${APP_NAME} ${__APP_VERSION__}`} detail="Built on Actual Budget. Licences" onClick={() => setOpen('licences')} /></li></ul>
         </section>
       </div>
 
