@@ -7,9 +7,10 @@ import type { BudgetMonth, Category, CategoryMonth, Group, Target } from '../eng
 import { guessLook, HUES } from '../engine/looks';
 import { useAutoSave } from './autosave';
 import { before } from './BudgetPage';
-import { inr, monthLabel, paiseToText, textToPaise, textToSigned } from './format';
+import { inr, inrRounded, monthLabel, paiseToText, textToPaise, textToSigned } from './format';
 import { CATEGORY_ICON_NAMES, CATEGORY_ICONS, CategoryIcon, Icon } from './Icon';
-import { CategoryOptions, Choice, Confirm, MoneyField, SelectField, SwitchRow, TextField } from './parts';
+import { Grip } from './Grip';
+import { AmountInput, CategoryOptions, Choice, Confirm, MoneyField, SelectField, SwitchRow, TextField } from './parts';
 import { go } from './router';
 import { Sheet } from './Sheet';
 import { useMonth, useStore } from './store';
@@ -25,7 +26,7 @@ export function usePlans(month: BudgetMonth): { id: string; title: string; detai
   return [
     { id: 'targets', title: 'Reach targets', detail: visibleCategories(month).some(c => c.needed) ? 'What each category asks for' : 'No category has a target yet', plan: planTargets(month) },
     { id: 'last', title: `Same as ${monthLabel(lastKey, lastKey)}`, detail: last?.budgeted ? 'What you assigned then' : 'Nothing was assigned then', plan: last ? planLikeLastMonth(month, last) : null },
-    { id: 'usual', title: 'Usual spending', detail: past.some(m => m.spent) ? 'The average of the last three months' : 'Needs a month of spending first', plan: planUsualSpending(month, past) },
+    { id: 'usual', title: 'Usual spending', detail: past.some(m => m.spent) ? 'Up to the average of the last three months' : 'Needs a month of spending first', plan: planUsualSpending(month, past) },
   ];
 }
 
@@ -86,14 +87,14 @@ export function AssignSheet({ month, onClose }: { month: BudgetMonth; onClose: (
                       <CategoryIcon icon={c.icon} hue={c.hue} size="s" />
                       <span className="list-text">
                         <span>{c.name}</span>
-                        {over < 0 ? <small className="over">{inr(-over)} over</small> : short > 0 && <small>Needs {inr(short)} more</small>}
+                        {over < 0 ? <small className="over">{inr(-over)} over</small> : short > 0 && <small>Needs {inrRounded(short)} more</small>}
                       </span>
                       <span className="money-box">
                         <span aria-hidden="true">₹</span>
-                        <input
+                        <AmountInput
                           aria-label={`Assign to ${c.name}`} inputMode="decimal" autoComplete="off" enterKeyHint="next" placeholder="0"
                           aria-invalid={amount === null || undefined}
-                          value={c.id in texts ? texts[c.id] : c.budgeted ? paiseToText(c.budgeted) : ''}
+                          value={c.id in texts ? texts[c.id]! : c.budgeted ? paiseToText(c.budgeted) : ''}
                           onFocus={e => e.currentTarget.select()}
                           onChange={e => { setUsed(null); setTexts({ ...texts, [c.id]: e.target.value }); }}
                           onKeyDown={e => {
@@ -461,7 +462,7 @@ export function ArrangeSheet({ onClose }: { onClose: () => void }) {
                   <button type="button" className="list-row" onClick={() => setEditing({ category: c })} aria-label={`Edit ${c.name}`}>
                     <CategoryIcon icon={c.icon} hue={c.hue} size="s" /><span className="list-text"><span>{c.name}</span></span>{c.hidden && <Icon name="hidden" />}
                   </button>
-                  <Arrows name={c.name} isFirst={i === 0} isLast={i === own.length - 1} onMove={by => void run(() => engine.moveCategory(c.id, g.id, before(own, i, by)))} />
+                  <Grip name={c.name} ids={own} at={i} onMove={to => void run(() => engine.moveCategory(c.id, g.id, to))} />
                 </li>
               ))}
               <li><button type="button" className="list-row add" onClick={() => setEditing({ groupId: g.id })}><Icon name="add" /><span className="list-text"><span>Add to {g.name}</span></span></button></li>

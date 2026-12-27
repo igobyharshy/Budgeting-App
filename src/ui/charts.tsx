@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { inr, shortInr } from './format';
 
-export type Series = { name: string; tone: 'in' | 'out'; values: number[]; /** Draws the average as a dashed line. */ hasAverage?: boolean };
+export type Series = { name: string; tone: 'in' | 'out'; values: number[]; /** Drawn as a dashed line. */ average?: number | null };
 
 const HEIGHT = 168;
 
@@ -89,7 +89,7 @@ export function Columns({ label, labels, names, series }: { label: string; label
         readout={i => <><strong>{names[i]}</strong>{series.map(s => <Key key={s.name} tone={s.tone}>{s.name} <b>{inr(s.values[i]!)}</b></Key>)}</>}
       >
         {(x, y, width, active) => {
-          const averages = series.filter(s => s.hasAverage && s.values.length > 1).map(s => ({ tone: s.tone, value: s.values.reduce((t, v) => t + v, 0) / s.values.length }));
+          const averages = series.flatMap(s => (s.average ? [{ tone: s.tone, value: s.average }] : []));
           const thick = Math.min(20, ((width - 44) / labels.length - 10) / series.length);
           return (
             <>
@@ -106,8 +106,8 @@ export function Columns({ label, labels, names, series }: { label: string; label
           );
         }}
       </Plot>
-      {series.filter(s => s.hasAverage && s.values.length > 1).map(s => (
-        <p key={s.name} className="average-note"><i className={`average-key average-${s.tone}`} />{s.name} {inr(Math.round(s.values.reduce((t, v) => t + v, 0) / s.values.length / 100) * 100)} a month on average</p>
+      {series.filter(s => s.average).map(s => (
+        <p key={s.name} className="average-note"><i className={`average-key average-${s.tone}`} />{s.name} {inr(Math.round(s.average! / 100) * 100)} in an average month</p>
       ))}
       <Table names={names} series={series} />
     </>

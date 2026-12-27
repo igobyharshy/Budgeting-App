@@ -7,7 +7,7 @@ import { describe, toneOf, useAssign, useCategoryActions } from './BudgetPage';
 import { TargetEditor, TargetSheet } from './BudgetSheets';
 import { useIsPC } from './device';
 import { EditSheet } from './EditSheet';
-import { dueLabel, inr, monthLabel, paiseToText, textToSigned } from './format';
+import { dueLabel, groupDigits, inr, inrRounded, monthLabel, paiseToText, textToSigned } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import { Ledger } from './Ledger';
 import { MoreButton } from './Menu';
@@ -56,7 +56,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
     <>
       {isPC ? (
         <header className="pane-head">
-          <button type="button" className="icon-button" aria-label="Colour, icon and group" title="Colour, icon and group" onClick={() => actions.open('edit')}><CategoryIcon icon={c.icon} hue={c.hue} size="s" /></button>
+          <button type="button" className="icon-button" aria-label="Edit category" title="Edit category" onClick={() => actions.open('edit')}><CategoryIcon icon={c.icon} hue={c.hue} size="s" /></button>
           <h2><NameField
             label="Category name" name={c.name} isTaken={name => categories.some(x => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())}
             onRename={name => void change(`Changed ${name}.`, () => engine.editCategory(c, { ...look, name }), () => engine.editCategory({ ...c, name }, look))}
@@ -77,8 +77,8 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
         <section className="figure">
           <p className={c.balance < 0 ? 'big over' : 'big'}>{inr(Math.abs(c.balance))}</p>
           <p className="figure-label">{c.balance < 0 ? 'over' : 'available'} in {monthLabel(month.month, today)}</p>
-          <Bar share={spentShare} tone={toneOf(c)} />
-          <p className="figure-note">{describe(c)}</p>
+          <Bar share={spentShare} isOver={toneOf(c) === 'over'} />
+          {toneOf(c) === 'short' && <p className="figure-note">{describe(c)}</p>}
           <div className="button-row">
             {c.balance < 0
               ? <button type="button" className="button filled" onClick={() => actions.open('move')}>Cover it</button>
@@ -94,10 +94,11 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
               <span aria-hidden="true">₹</span>
               <input
                 id="assigned"
+                size={1}
                 inputMode="decimal"
                 autoComplete="off"
                 aria-invalid={typed === null || undefined}
-                value={text ?? paiseToText(c.budgeted)}
+                value={text ?? groupDigits(paiseToText(c.budgeted))}
                 onFocus={e => e.currentTarget.select()}
                 onChange={e => setText(e.target.value)}
                 onBlur={commit}
@@ -108,10 +109,9 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
             </span>
           </div>
           <p><span>Spent</span><span>{inr(c.spent)}</span></p>
-          <p className="sum-total"><span>Available</span><span>{inr(c.balance)}</span></p>
           {short > 0 && (
             <button type="button" className="suggestion" onClick={() => void save(c, c.needed!)}>
-              Add {inr(short)} to reach the target
+              Add {inrRounded(short)} to reach the target
             </button>
           )}
         </section>
@@ -123,7 +123,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
             <Icon name="target" />
             <span className="list-text">
               <span>{c.target ? targetText(c.target, today, ownBills.map(b => b.name)) : 'Set a target'}</span>
-              <small>{c.target ? (c.needed === null ? 'Actual can’t work this one out' : `${inr(c.needed)} this month`) : 'Say how much this needs, and see each month what is missing'}</small>
+              <small>{c.target ? (c.needed === null ? 'Actual can’t work this one out' : `${inrRounded(c.needed)} this month`) : 'Say how much this needs, and see each month what is missing'}</small>
             </span>
             <Icon name="next" />
           </button>

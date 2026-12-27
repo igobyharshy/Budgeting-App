@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 
-import { addMonths, allCategories, READY, shortBy, standing, visibleCategories } from '../budget/plan';
+import { addMonths, allCategories, inMonth, isIncome, READY, shortBy, spending, standing, visibleCategories } from '../budget/plan';
 import * as engine from '../engine';
 import type { BudgetMonth, CategoryMonth, GroupMonth } from '../engine';
 import { ArrangeSheet, AssignSheet, CategorySheet, DeleteCategory, GroupSheet, HoldSheet, MoveSheet, usePlans } from './BudgetSheets';
 import { CategoryPane } from './CategoryPane';
 import { useIsPC } from './device';
-import { inr, monthLabel, paiseToText, textToSigned } from './format';
+import { inr, inrRounded, monthLabel, paiseToText, textToSigned } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import { useMenu } from './Menu';
 import type { MenuItem } from './Menu';
@@ -120,12 +120,18 @@ export function BudgetPage({ month: monthKey, categoryId }: { month: string; cat
 
 /** One click fills the month in. On a phone these are at the top of the Assign sheet. */
 function PlanPane({ month, onCover }: { month: BudgetMonth; onCover: (id: string) => void }) {
-  const { today, change } = useStore();
+  const { today, change, logs } = useStore();
   const plans = usePlans(month);
-  const over = month.budgeted > 0 ? visibleCategories(month).filter(c => c.balance < 0) : [];
+  const isPast = month.month < today.slice(0, 7);
+  const over = month.budgeted > 0 ? overspent(month) : [];
+  // The same numbers as on Log and Insights, with what else makes up the budget named.
+  const own = logs.filter(inMonth(month.month));
+  const income = own.filter(isIncome).reduce((sum, l) => sum + l.amount, 0);
+  const spent = own.reduce((sum, l) => sum + spending(l), 0);
+  const unsorted = own.filter(l => l.needsCategory).reduce((sum, l) => sum + spending(l), 0);
   return (
     <>
-      <header className="pane-head"><h2>Plan {monthLabel(month.month, today)}</h2></header>
+      <header className="pane-head"><h2>{isPast ? '' : 'Plan '}{monthLabel(month.month, today)}</h2></header>
       <div className="pane-body">
         {over.length > 0 && (
           <section>
@@ -141,7 +147,7 @@ function PlanPane({ month, onCover }: { month: BudgetMonth; onCover: (id: string
             </ul>
           </section>
         )}
-        <section>
+        {!isPast && <section>
           <h2>Assign for me</h2>
           <ul className="group plans">
             {plans.map(({ id, title, detail, plan }) => (
@@ -157,16 +163,18 @@ function PlanPane({ month, onCover }: { month: BudgetMonth; onCover: (id: string
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
         <section>
-          <h2>The month so far</h2>
+          <h2>{isPast ? 'How it went' : 'The month so far'}</h2>
           <dl className="facts">
-            <div><dt>Income</dt><dd>{inr(month.income)}</dd></div>
+            <div><dt>Income</dt><dd>{inr(income)}</dd></div>
+            {month.income !== income && <div><dt>Opening balances</dt><dd>{inr(month.income - income)}</dd></div>}
             <div><dt>Assigned</dt><dd>{inr(month.budgeted)}</dd></div>
-            <div><dt>Spent</dt><dd>{inr(-month.spent)}</dd></div>
+            <div><dt>Spent</dt><dd>{inr(spent)}</dd></div>
+            {unsorted > 0 && <div><dt>Of which needs a category</dt><dd>{inr(unsorted)}</dd></div>}
           </dl>
         </section>
-        <p className="pane-note">Type in the Assigned column to give a category money. Click a category for its target, bills and entries.</p>
+        {month.budgeted === 0 && !isPast && <p className="pane-note">Type in the Assigned column to give a category money. Click a category for its target, bills and entries.</p>}
       </div>
     </>
   );
@@ -174,6 +182,7 @@ function PlanPane({ month, onCover }: { month: BudgetMonth; onCover: (id: string
 
 function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssign: () => void; onHold: () => void; onFix: () => void }) {
   const isPC = useIsPC();
+  const isPast = month.month < useStore().today.slice(0, 7);
   const tone = month.toBudget > 0 ? 'some' : month.toBudget < 0 ? 'over' : 'none';
   // Someone who only logs has assigned nothing, so nothing was assigned too much.
   const isUncovered = tone === 'over' && month.budgeted === 0;
@@ -191,7 +200,7 @@ function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssig
       </div>
       <div className="ready-actions">
         {tone === 'some' && !isPC && <button type="button" className="button filled" onClick={onAssign}>Assign</button>}
-        {tone === 'some' && !month.held && <button type="button" className="button text" onClick={onHold}>Keep for {nextMonth}</button>}
+        {tone === 'some' && !month.held && !isPast && <button type="button" className="button text" onClick={onHold}>Keep for {nextMonth}</button>}
         {isUncovered && <button type="button" className="button filled-danger" onClick={() => go('#/accounts')}>Open accounts</button>}
         {tone === 'over' && !isUncovered && <button type="button" className="button filled-danger" onClick={onFix}>Take some back</button>}
       </div>
@@ -200,14 +209,14 @@ function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssig
 }
 
 function Overspent({ month, onCover }: { month: BudgetMonth; onCover: (id: string) => void }) {
-  const over = visibleCategories(month).filter(c => c.balance < 0);
+  const over = overspent(month);
   if (!over.length || month.budgeted === 0) return null;
   const [first] = over;
   const total = over.reduce((sum, c) => sum - c.balance, 0);
   return (
     <section className="notice" aria-label="Overspending">
       <Icon name="warning" />
-      <p>{over.length === 1 ? `${first!.name} is ${inr(total)} over.` : `${over.length} categories are ${inr(total)} over in total.`} Move money in from somewhere you can spare it.</p>
+      <p>{over.length === 1 ? `${first!.name} is ${inr(total)} over.` : `${over.length} categories are ${inr(total)} over in total, ${first!.name} the most.`} Move money in from somewhere you can spare it.</p>
       <button type="button" className="button text" onClick={() => onCover(first!.id)}>Cover{over.length > 1 ? ` ${first!.name}` : ''}</button>
     </section>
   );
@@ -257,6 +266,9 @@ function BudgetGroup({ group: g, month, chosenId, showsHidden }: { group: GroupM
   );
 }
 
+/** Most first, so the one that matters is the one that is offered. */
+export const overspent = (month: BudgetMonth) => visibleCategories(month).filter(c => c.balance < 0).sort((a, b) => a.balance - b.balance);
+
 /** Actual moves something to just before another. This finds which, for one step up or down. */
 export const before = (ids: string[], i: number, by: -1 | 1) => (by === -1 ? ids[i - 1]! : (ids[i + 2] ?? null));
 
@@ -267,7 +279,7 @@ export function toneOf(c: CategoryMonth): 'good' | 'short' | 'over' | 'plain' {
 export function describe(c: CategoryMonth): string {
   const had = c.balance - c.spent;
   if (c.balance < 0) return had > 0 ? `${inr(-c.spent)} spent of ${inr(had)}` : `${inr(-c.spent)} spent, nothing assigned`;
-  if (shortBy(c) > 0) return `Needs ${inr(shortBy(c))} more`;
+  if (shortBy(c) > 0) return `Needs ${inrRounded(shortBy(c))} more`;
   if (c.spent < 0) return `${inr(-c.spent)} spent of ${inr(had)}`;
   return c.needed !== null ? 'Funded' : had > 0 ? 'Nothing spent yet' : 'Nothing assigned';
 }
@@ -277,14 +289,13 @@ function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; 
   // Red means a plan was broken. Before there is one, it is only spending.
   const isPlanned = month.budgeted > 0 || c.balance - c.spent !== 0;
   const tone = isPlanned || c.balance >= 0 ? toneOf(c) : 'plain';
-  // Fills up while a target is short; then shows how much has been used.
-  const share = tone === 'short' ? c.budgeted / (c.needed || 1) : had > 0 ? -c.spent / had : c.spent < 0 ? 1 : 0;
+  const share = had > 0 ? -c.spent / had : c.spent < 0 ? 1 : 0;
   const isPC = useIsPC();
   const actions = useCategoryActions(c, month);
   const { onContextMenu, menu } = useMenu(c.name, actions.items);
   // The columns of a computer already say what was assigned and spent.
   const text = isPC && tone !== 'short' ? null : describe(c);
-  const words = text && <small className={tone === 'over' ? 'over' : tone === 'short' ? 'short' : undefined}>{text}</small>;
+  const words = text && <small className={tone === 'over' ? 'over' : tone === 'short' ? 'short' : undefined}>{isPC && tone === 'short' ? <>Needs {inrRounded(shortBy(c))}<span className="more"> more</span></> : text}</small>;
   const left = <span className={`available available-${tone === 'over' ? 'over' : c.balance > 0 ? 'some' : 'none'}`}>{inr(c.balance)}<span className="sr-only"> available</span></span>;
   if (isPC) {
     // The amount in the row is a field of its own, so the link covers the rest and not that.
@@ -292,8 +303,8 @@ function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; 
       <li className="budget-row" data-chosen={isChosen || undefined} data-hidden={c.hidden || undefined} onContextMenu={onContextMenu}>
         <a className="budget-link" data-row aria-current={isChosen || undefined} {...link(href('budget', month.month, c.id))}>
           <CategoryIcon icon={c.icon} hue={c.hue} />
-          <span className="budget-name">{c.name}</span>
-          <span className="budget-text"><Bar share={share} tone={tone} />{words}</span>
+          <span className="budget-name" title={c.name}>{c.name}</span>
+          <span className="budget-text"><Bar share={share} isOver={tone === 'over'} />{words}</span>
         </a>
         <span className={c.budgeted ? 'col col-assign' : 'col col-assign col-zero'}><InlineAssign category={c} month={month} /></span>
         <span className={c.spent ? 'col' : 'col col-zero'}>{inr(-c.spent)}</span>
@@ -309,7 +320,7 @@ function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; 
         <CategoryIcon icon={c.icon} hue={c.hue} />
         <span className="budget-text">
           <span className="budget-name">{c.name}</span>
-          <Bar share={share} tone={tone} />
+          <Bar share={share} isOver={tone === 'over'} />
           {words}
         </span>
         {left}
@@ -328,7 +339,7 @@ export function useCategoryActions(c: CategoryMonth, month: BudgetMonth) {
   const edit = { name: c.name, groupId: c.groupId, icon: c.icon, hue: c.hue, hidden: c.hidden };
   const items = (): MenuItem[] => [
     { icon: 'move', label: c.balance < 0 ? 'Cover it' : 'Move money', onClick: () => setOpen('move') },
-    { icon: 'edit', label: 'Name, colour and icon', onClick: () => setOpen('edit') },
+    { icon: 'edit', label: 'Edit category', onClick: () => setOpen('edit') },
     'line',
     { icon: 'up', label: 'Move up', disabled: at <= 0, onClick: () => void run(() => engine.moveCategory(c.id, c.groupId, before(own, at, -1))) },
     { icon: 'down', label: 'Move down', disabled: at === own.length - 1, onClick: () => void run(() => engine.moveCategory(c.id, c.groupId, before(own, at, 1))) },
@@ -352,20 +363,27 @@ export function useCategoryActions(c: CategoryMonth, month: BudgetMonth) {
 function InlineAssign({ category: c, month }: { category: CategoryMonth; month: BudgetMonth }) {
   const save = useAssign(month);
   const [text, setText] = useState<string | null>(null);
+  const [isWrong, setIsWrong] = useState(false);
+  const { notify } = useStore();
   const commit = () => {
-    const amount = text === null ? null : textToSigned(text);
+    if (text === null) return;
+    const amount = textToSigned(text);
+    setIsWrong(amount === null);
+    if (amount === null) return notify({ text: `“${text}” is not an amount. ${c.name} still has ${inr(c.budgeted)} assigned.` });
     setText(null);
-    if (amount !== null) void save(c, amount);
+    void save(c, amount);
   };
   return (
     <input
       aria-label={`Assigned to ${c.name}`}
       inputMode="decimal"
       autoComplete="off"
+      aria-invalid={isWrong || undefined}
+      title={isWrong ? 'Type an amount, or a sum such as 500+120' : undefined}
       value={text ?? inr(c.budgeted)}
       onFocus={e => {
         const input = e.currentTarget;
-        setText(paiseToText(c.budgeted));
+        if (!isWrong) setText(paiseToText(c.budgeted));
         requestAnimationFrame(() => input.select());
       }}
       onChange={e => setText(e.target.value)}
@@ -382,6 +400,7 @@ function InlineAssign({ category: c, month }: { category: CategoryMonth; month: 
         }
         if (e.key === 'Escape') {
           e.stopPropagation();
+          setIsWrong(false);
           setText(paiseToText(c.budgeted));
           requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur());
         }

@@ -93,9 +93,7 @@ export function BillForm({ bill, onClose, isPane }: { bill?: Bill; onClose: () =
   });
 
   const confirm = isRemoving && bill && (
-      <Confirm title={`Delete ${bill.name}?`} action="Delete" onClose={() => setIsRemoving(false)} onConfirm={() => { drop(); onClose(); void change(`Deleted ${bill.name}.`, () => engine.removeBill(bill.id)); }}>
-        <p>What you already logged for it stays.</p>
-      </Confirm>
+      <DeleteBill bill={bill} onClose={() => setIsRemoving(false)} onRemoved={() => { drop(); onClose(); }} />
   );
   return (
     <>
@@ -148,6 +146,15 @@ export function BillForm({ bill, onClose, isPane }: { bill?: Bill; onClose: () =
       </form>
       {confirm}
     </>
+  );
+}
+
+export function DeleteBill({ bill, onClose, onRemoved }: { bill: Bill; onClose: () => void; onRemoved?: () => void }) {
+  const { change } = useStore();
+  return (
+    <Confirm title={`Delete ${bill.name}?`} action="Delete" onClose={onClose} onConfirm={() => { onClose(); onRemoved?.(); void change(`Deleted ${bill.name}.`, () => engine.removeBill(bill.id)); }}>
+      <p>What you already logged for it stays. This can’t be undone.</p>
+    </Confirm>
   );
 }
 

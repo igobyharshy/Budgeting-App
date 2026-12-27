@@ -11,6 +11,13 @@ import { go, href, link } from './router';
 import { useStore } from './store';
 
 const MONTHS = 6;
+const shareText = (share: number) => (share < 0.005 ? '<1%' : `${Math.round(share * 100)}%`);
+
+/** Over whole months only: not the one that is still running, and none from before the first spending. */
+function averageOf(spent: number[]): number | null {
+  const whole = spent.slice(Math.max(0, spent.findIndex(v => v > 0)), -1);
+  return whole.length > 1 ? whole.reduce((sum, v) => sum + v, 0) / whole.length : null;
+}
 
 export function InsightsPage({ month: asked }: { month: string }) {
   const { logs, today, version, categoryById } = useStore();
@@ -75,10 +82,10 @@ export function InsightsPage({ month: asked }: { month: string }) {
                     const inside = (
                       <>
                         {c ? <CategoryIcon icon={c.icon} hue={c.hue} size="s" /> : <span className="tile tile-s tile-ask" aria-hidden="true"><Icon name="category" /></span>}
-                        <span className="spend-name">{c?.name ?? 'No category'}</span>
+                        <span className="spend-name" title={c?.name}>{c?.name ?? 'No category'}</span>
                         <span className="spend-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, s.spent) / most * 100}%`, background: c ? `var(--category-${c.hue})` : 'var(--outline)' }} /></span>
                         <span className="spend-amount">{inr(s.spent)}</span>
-                        <span className="spend-share">{s.spent > 0 && total > 0 ? `${Math.round(s.spent / total * 100)}%` : ''}</span>
+                        <span className="spend-share">{s.spent > 0 && total > 0 ? shareText(s.spent / total) : ''}</span>
                       </>
                     );
                     return <li key={s.id ?? 'none'}>{c ? <a data-row {...link(href('budget', month, c.id))}>{inside}</a> : <span>{inside}</span>}</li>;
@@ -91,7 +98,7 @@ export function InsightsPage({ month: asked }: { month: string }) {
                 <section className="card">
                   <h2>Income and spending</h2>
                   <Columns label={`Income and spending for ${months.length} months`} labels={labels} names={names}
-                    series={[{ name: 'Income', tone: 'in', values: totals.map(t => t.income) }, { name: 'Spent', tone: 'out', values: totals.map(t => t.spent), hasAverage: true }]} />
+                    series={[{ name: 'Income', tone: 'in', values: totals.map(t => t.income) }, { name: 'Spent', tone: 'out', values: totals.map(t => t.spent), average: averageOf(totals.map(t => t.spent)) }]} />
                 </section>
                 <section className="card">
                   <h2>Net worth</h2>

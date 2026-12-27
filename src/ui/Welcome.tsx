@@ -7,6 +7,7 @@ import { TEMPLATE } from '../engine/looks';
 import { guessMeta } from '../engine/meta';
 import type { AccountType } from '../parser/types';
 import { ACCOUNT_KINDS, isDebt, signFor } from './AccountSheets';
+import { useIsPC } from './device';
 import { inr, textToSigned } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import { MoneyField, SelectField, TextField } from './parts';
@@ -23,8 +24,28 @@ export const needsWelcome = (accounts: Account[], logs: Log[]) =>
 type NewOne = { name: string; type: AccountType; text: string };
 const STARTERS = new Set(TEMPLATE.flatMap(g => g.categories.filter(c => c.isStarter).map(c => c.name)));
 
+const LOOKS = new Map(TEMPLATE.flatMap(g => g.categories.map(c => [c.name, c.look])));
+
+/** What one sentence turns into. A picture of the app, not a part of it. */
+function Example() {
+  const rows = [{ item: 'Swiggy', category: 'Eating out', account: 'UPI', amount: 42000 }, { item: 'Auto', category: 'Transport', account: 'Cash', amount: 18000 }];
+  return (
+    <figure className="welcome-example">
+      <figcaption>You type one line. This is what gets logged.</figcaption>
+      <p className="sentence-marks"><mark className="read-item">swiggy</mark> <mark className="read-amount">420</mark> <mark>upi</mark>, <mark className="read-item">auto</mark> <mark className="read-amount">180</mark> <mark>cash</mark></p>
+      <ul>
+        {rows.map(r => {
+          const look = LOOKS.get(r.category);
+          return <li key={r.item}>{look && <CategoryIcon icon={look.icon} hue={look.hue} />}<span className="row-item">{r.item}</span><span>{look && r.category}</span><span>{r.account}</span><span className="row-amount">{inr(r.amount)}</span></li>;
+        })}
+      </ul>
+    </figure>
+  );
+}
+
 export function Welcome({ onDone }: { onDone: () => void }) {
   const { run } = useStore();
+  const isPC = useIsPC();
   const [step, setStep] = useState(0);
   const [cash, setCash] = useState('');
   const [added, setAdded] = useState<NewOne[]>([]);
@@ -80,6 +101,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           <button type="button" className="button tonal big-button" onClick={() => finish()}>Just start logging</button>
           <button type="button" className="button text" onClick={() => setIsSyncing(true)}>I have an account</button>
         </div>
+        {isPC && <Example />}
         {isSyncing && <SyncSheet startsAtSignIn onClose={() => setIsSyncing(false)} />}
       </main>
     );
@@ -116,7 +138,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
                 </SelectField>
                 <MoneyField label={isDebt(draft.type) ? 'You owe' : 'Balance'} value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} error={textToSigned(draft.text) === null ? 'Enter an amount.' : null} />
               </div>
-              <button type="button" className="button tonal" aria-disabled={!isGood(draft)} onClick={() => { if (isGood(draft)) { setAdded([...added, { ...draft, name: draft.name.trim() }]); setDraft({ name: '', type: 'bank', text: '' }); } }}><Icon name="add" />Add another</button>
+              <button type="button" className="button tonal" hidden={!isPC && !isGood(draft)} style={{ visibility: isGood(draft) ? undefined : 'hidden' }} onClick={() => { if (isGood(draft)) { setAdded([...added, { ...draft, name: draft.name.trim() }]); setDraft({ name: '', type: 'bank', text: '' }); } }}><Icon name="add" />Add another</button>
             </fieldset>
           <div className="welcome-actions">
             <button type="submit" className="button filled big-button" aria-disabled={cashAmount === null}>Choose categories</button>

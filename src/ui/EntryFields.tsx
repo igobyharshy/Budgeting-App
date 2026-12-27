@@ -7,7 +7,7 @@ import type { Fields } from './draft';
 import { dayLabel, timeLabel, TYPE_LABEL } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import type { IconName } from './Icon';
-import { CategoryOptions } from './parts';
+import { CategoryOptions, useGrouped } from './parts';
 import { useStore } from './store';
 
 /** `at` is the column it stands in on a computer. */
@@ -43,6 +43,7 @@ export function EntryFields({ fields: f, onChange, parts, label = '', note }: Pr
   const { accounts, groups, categoryById } = useStore();
   const show = { account: true, when: true, type: true, ...parts };
   const named = (name: string) => (label ? `${name}, ${label}` : name);
+  const amount = useGrouped(f.amountText);
   const category = f.category ? categoryById.get(f.category) : undefined;
   return (
     <div className="entry">
@@ -64,8 +65,9 @@ export function EntryFields({ fields: f, onChange, parts, label = '', note }: Pr
             inputMode="decimal"
             placeholder="0"
             autoComplete="off"
-            size={Math.max(2, f.amountText.length)}
-            value={f.amountText}
+            size={Math.max(2, amount.shown.length)}
+            value={amount.shown}
+            {...amount.typing}
             onChange={e => onChange({ amountText: e.target.value })}
           />
         </label>
@@ -84,7 +86,7 @@ export function EntryFields({ fields: f, onChange, parts, label = '', note }: Pr
         {show.account && <AccountChips fields={f} onChange={onChange} named={named} />}
         {show.when && <WhenChips fields={f} onChange={onChange} named={named} />}
         {show.type && (
-          <Chip icon="type" at="type" label={TYPE_LABEL[f.type]}>
+          <Chip icon="type" at={f.type === 'expense' ? 'type chip-spent' : 'type'} label={TYPE_LABEL[f.type]}>
             <select aria-label={named('Kind')} value={f.type} onChange={e => onChange({ type: e.target.value as EntryType })}>
               {Object.entries(TYPE_LABEL).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             </select>

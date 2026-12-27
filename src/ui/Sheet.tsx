@@ -17,8 +17,10 @@ type Props = {
   width?: 'm' | 'l';
 };
 
-/** A bottom sheet on phones. On a computer, a small window next to what was clicked. */
-export function Sheet({ title, onClose, children, isQuestion, icon = 'warning', width = 'm' }: Props) {
+/** A bottom sheet on phones. On a computer, a small window next to what was clicked. Another title is another sheet. */
+export const Sheet = (props: Props) => <SheetWindow key={props.title} {...props} />;
+
+function SheetWindow({ title, onClose, children, isQuestion, icon = 'warning', width = 'm' }: Props) {
   const isPC = useIsPC();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<Element | null>(null);
@@ -28,8 +30,11 @@ export function Sheet({ title, onClose, children, isQuestion, icon = 'warning', 
     if (node && !node.open) {
       node.showModal();
       if (isPC && !isQuestion) placeAt(node, anchorFor(opener.current));
-      // Without a field to type in, the title is where reading starts.
-      if (!isPC && !node.querySelector('[autofocus], [data-autofocus]') && !node.contains(opener.current)) node.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+      // Ready to type in on a computer. On a phone that would open the keyboard, so only where typing is what it is for.
+      const first = node.querySelector<HTMLElement>('[data-autofocus]')
+        ?? (isPC ? node.querySelector<HTMLElement>('.sheet-body > :not(header) :is(input:not([type=hidden]), select, textarea, .filled)') : null)
+        ?? node.querySelector<HTMLElement>('h2');
+      first?.focus({ preventScroll: true });
     }
     return () => {
       node?.close();

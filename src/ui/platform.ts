@@ -25,12 +25,14 @@ export async function saveFile(name: string, data: Uint8Array): Promise<boolean>
   return true;
 }
 
-/** Android's Back closes an open sheet, then goes back through the pages, then leaves the app. */
+/** Android's Back closes an open sheet, then empties the sentence, then goes back through the pages, then leaves the app. */
 export function handleBackButton() {
   if (!Capacitor.isNativePlatform()) return;
   void NativeApp.addListener('backButton', () => {
     const sheet = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const clear = document.querySelector<HTMLElement>('.sentence-clear');
     if (sheet) sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
+    else if (clear) clear.click();
     else if (!goBack()) void NativeApp.minimizeApp();
   });
 }

@@ -89,11 +89,11 @@ const UpdateRow = ({ message }: { message: Message }) => (
 export function UpdateRailItem() {
   const view = useUpdates();
   const message = view && describe(view);
-  if (!view?.latest || !message || view.isQuiet) return null;
-  const { status } = view;
-  const label = status === 'downloading' ? `${Math.round(view.progress * 100)}%` : status === 'installing' ? 'Updating' : status === 'failed' ? 'Try again' : 'Update';
+  // While the message is open it says the same.
+  if (!view?.latest || !message || view.isQuiet || !view.isDismissed || message.isBusy) return null;
+  const label = view.status === 'failed' ? 'Try updating again' : 'Update';
   return (
-    <button type="button" className="nav-item nav-update" title={message.title} disabled={message.isBusy} onClick={message.onAction}>
+    <button type="button" className="nav-item nav-update" title={message.title} onClick={message.onAction}>
       <span className="nav-icon"><Icon name="download" /></span>
       <span className="nav-label">{label}</span>
     </button>
@@ -118,7 +118,7 @@ export function Updates() {
       <p className="sheet-text">Android asks once. Turn on “Allow from this source”, then come back here and the update carries on.</p>
       <div className="sheet-actions">
         <button type="button" className="button text" onClick={() => answerExplanation(false)}>Cancel</button>
-        <button type="button" className="button filled" onClick={() => answerExplanation(true)}>Open settings</button>
+        <button type="button" className="button filled" onClick={() => answerExplanation(true)}>Open Android settings</button>
       </div>
     </Sheet>
   );
@@ -131,8 +131,8 @@ export function UpdateSettings() {
   const checked = view.checkedAt && new Date(view.checkedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
   const message: Message =
     view.status === 'checking'
-      ? { title: `${APP_NAME} ${__APP_VERSION__}`, hint: 'Checking for updates', action: 'Check' }
-      : (describe(view) ?? { title: `${APP_NAME} ${__APP_VERSION__}`, hint: checked ? `Up to date, checked at ${checked}` : 'Not checked yet', action: 'Check', onAction: () => void updates?.check() });
+      ? { title: 'Checking for updates', hint: 'One moment', action: 'Check' }
+      : (describe(view) ?? { title: checked ? 'Up to date' : 'Not checked yet', hint: checked ? `Checked at ${checked}` : `This is version ${__APP_VERSION__}`, action: 'Check', onAction: () => void updates?.check() });
   return (
     <section className="list-section">
       <h2>Updates</h2>

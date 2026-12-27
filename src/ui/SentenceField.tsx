@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from 'react';
 
 import type { Mark } from '../parser/types';
 import { useIsPC } from './device';
+import { Icon } from './Icon';
 
 export type SentenceHandle = { focus: () => void; isEmpty: () => boolean };
 
@@ -39,6 +40,7 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
       <textarea
         ref={area}
         autoFocus={autoFocus}
+        data-autofocus={autoFocus || undefined}
         rows={1}
         aria-label="What did you spend?"
         placeholder={isPC ? 'What did you spend? Lunch 240, SBI card' : 'Lunch 240, SBI card'}
@@ -52,8 +54,11 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
             e.preventDefault();
             onEnter();
           }
+          // In a sheet, Escape closes the sheet, and the sentence is still there next time.
+          if (e.key === 'Escape' && value && !e.currentTarget.closest('dialog')) onChange('');
         }}
       />
+      {value && <button type="button" className="icon-button sentence-clear" aria-label="Clear" title={isPC ? 'Clear (Esc)' : undefined} onClick={() => { onChange(''); area.current?.focus(); }}><Icon name="close" /></button>}
     </div>
   );
 }

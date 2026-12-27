@@ -63,7 +63,7 @@ test('Android’s question is explained before it opens', async ({ page }) => {
   await message(page).getByRole('button', { name: 'Update' }).click();
   await expect(page.getByRole('dialog')).toContainText('Allow from this source');
   expect(await asked(page)).toEqual([]);
-  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('button', { name: 'Open Android settings' }).click();
   expect(await asked(page)).toEqual(['update']);
   await expect(page.getByRole('dialog')).toBeHidden();
 });

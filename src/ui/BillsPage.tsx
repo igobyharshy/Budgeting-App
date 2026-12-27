@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { lastDay } from '../budget/plan';
 import * as engine from '../engine';
-import type { Bill } from '../engine';
-import { BillForm, BillSheet, PayForm, PaySheet, REPEATS } from './BillSheets';
+import type { Bill, Log } from '../engine';
+import { BillForm, BillSheet, DeleteBill, PayForm, PaySheet, REPEATS } from './BillSheets';
 import { useIsPC } from './device';
 import { dayLabel, daysUntil, dueLabel, inr, monthLabel } from './format';
 import { CategoryIcon, Icon } from './Icon';
@@ -13,7 +13,7 @@ import { go, href } from './router';
 import { useStore } from './store';
 
 export function BillsPage({ billId }: { billId?: string }) {
-  const { bills, today } = useStore();
+  const { bills, logs, today } = useStore();
   const isPC = useIsPC();
   const chosen = isPC ? bills.find(b => b.id === billId && !b.done) : undefined;
   const [isAdding, setIsAdding] = useState(false);
@@ -25,12 +25,13 @@ export function BillsPage({ billId }: { billId?: string }) {
   useEffect(() => {
     let isCurrent = true;
     const end = lastDay(month);
+    const until = calendarEnd(month, today);
     void Promise.all(
-      bills.filter(b => !b.done && b.nextDate <= end).map(async b => {
+      bills.filter(b => !b.done && b.nextDate <= until).map(async b => {
         // A weekly bill can fall in the rest of the month more than once.
-        const all = b.repeat === 'once' ? [] : await engine.billDates(b.repeat, b.date, b.nextDate, end);
+        const all = b.repeat === 'once' ? [] : await engine.billDates(b.repeat, b.date, b.nextDate, until);
         const dates = all.length ? all : [b.nextDate];
-        return { bill: b, isIncome: b.isIncome, total: b.amount * dates.length, dates };
+        return { bill: b, isIncome: b.isIncome, total: b.amount * dates.filter(d => d <= end).length, dates };
       }),
     ).then(all => {
       const sum = (isIncome: boolean) => all.filter(b => b.isIncome === isIncome).reduce((s, b) => s + b.total, 0);
@@ -39,9 +40,10 @@ export function BillsPage({ billId }: { billId?: string }) {
     return () => {
       isCurrent = false;
     };
-  }, [bills, month]);
+  }, [bills, month, today]);
 
   const running = bills.filter(b => !b.done);
+  const settled = logs.filter(l => l.billId && l.date.startsWith(month));
   const soon = 7;
   const sections = [
     { title: 'Late', bills: running.filter(b => daysUntil(b.nextDate, today) < 0) },
@@ -80,6 +82,12 @@ export function BillsPage({ billId }: { billId?: string }) {
             <ul className="group">{s.bills.map(b => <li key={b.id}><BillRow bill={b} isChosen={b.id === chosen?.id} onOpen={() => (isPC ? go(href('bills', b.id), { replace: Boolean(billId) }) : setPaying(b))} /></li>)}</ul>
           </section>
         ))}
+        {settled.length > 0 && (
+          <section className="list-section">
+            <h2>Paid in {name}</h2>
+            <ul className="group">{settled.map(l => <li key={l.id}><PaidRow log={l} /></li>)}</ul>
+          </section>
+        )}
       </div>
     </>
   );
@@ -95,7 +103,8 @@ export function BillsPage({ billId }: { billId?: string }) {
         )}
       </TopBar>
       <div className="work">
-        <div className="page">{list}</div>
+        {/* The sum stands above the list, so both arrive together. */}
+        <div className="page">{(isPC || left || running.length === 0) && list}</div>
         {isPC && running.length > 0 && (
           <aside className="pane" aria-label={chosen?.name ?? name}>
             {chosen ? <BillPane key={chosen.id} bill={chosen} /> : (
@@ -131,7 +140,10 @@ function BillPane({ bill }: { bill: Bill }) {
       <div className="pane-body">
         {/* The next one is due after a payment, so the form starts over with it. */}
         <section><h2>{bill.isIncome ? 'When it arrives' : 'When you pay'}</h2><PayForm key={bill.nextDate} bill={bill} onClose={() => undefined} /></section>
-        <section><h2>Details</h2><BillForm key={bill.nextDate} bill={bill} onClose={close} isPane /></section>
+        <details className="fold">
+          <summary><Icon name="edit" />Edit bill<Icon name="next" /></summary>
+          <BillForm key={bill.nextDate} bill={bill} onClose={close} isPane />
+        </details>
       </div>
     </>
   );
@@ -139,12 +151,21 @@ function BillPane({ bill }: { bill: Bill }) {
 
 const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
+const DAY = 86_400_000;
+const addDays = (date: string, by: number) => new Date(Date.parse(date) + by * DAY).toISOString().slice(0, 10);
+/** Two weeks ahead are always in sight, so the end of a month shows the start of the next. Ends on a Sunday. */
+function calendarEnd(month: string, today: string) {
+  const last = [lastDay(month), addDays(today, 13)].sort()[1]!;
+  return addDays(last, (7 - new Date(`${last}T00:00Z`).getUTCDay()) % 7);
+}
+
 /** The month at a glance. Days with something due open it. */
 function Calendar({ month, due }: { month: string; due: Due[] }) {
   const { today } = useStore();
   const [y, m] = month.split('-').map(Number) as [number, number];
   const blanks = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-  const days = Array.from({ length: Number(lastDay(month).slice(8)) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const first = `${month}-01`;
+  const days = Array.from({ length: (Date.parse(calendarEnd(month, today)) - Date.parse(first)) / DAY + 1 }, (_, i) => addDays(first, i));
   return (
     <div className="calendar" role="group" aria-label="Days with bills">
       {WEEK.map((d, i) => <span key={i} className="calendar-week" aria-hidden="true">{d}</span>)}
@@ -153,12 +174,13 @@ function Calendar({ month, due }: { month: string; due: Due[] }) {
         const style = i === 0 ? { gridColumnStart: blanks + 1 } : undefined;
         const number = Number(date.slice(8));
         const isToday = date === today;
-        if (!own.length) return <span key={date} style={style} className={isToday ? 'calendar-today' : undefined} aria-hidden="true">{number}</span>;
+        const isNext = date.startsWith(month) ? '' : ' calendar-next';
+        if (!own.length) return <span key={date} style={style} className={`${isToday ? 'calendar-today' : ''}${isNext}`} aria-hidden="true">{number}</span>;
         const words = own.map(d => `${d.bill.name}, ${inr(d.bill.amount)}`).join('\n');
         return (
           <button
             key={date} type="button" style={style} title={words} aria-label={`${dayLabel(date)}: ${words}`}
-            className={`${date < today ? 'calendar-late' : own.every(d => d.bill.isIncome) ? 'calendar-in' : 'calendar-due'}${isToday ? ' calendar-today' : ''}`}
+            className={`${date < today ? 'calendar-late' : own.every(d => d.bill.isIncome) ? 'calendar-in' : own.some(d => d.bill.isIncome) ? 'calendar-both' : 'calendar-due'}${isNext}${isToday ? ' calendar-today' : ''}`}
             onClick={() => go(href('bills', own[0]!.bill.id))}
           >{number}</button>
         );
@@ -167,14 +189,50 @@ function Calendar({ month, due }: { month: string; due: Due[] }) {
   );
 }
 
+function PaidRow({ log: l }: { log: Log }) {
+  const { bills, categoryById, accountById } = useStore();
+  const isPC = useIsPC();
+  const category = l.category ? categoryById.get(l.category) : undefined;
+  const name = bills.find(b => b.id === l.billId)?.name ?? l.item;
+  const amount = <span className={l.type === 'income' ? 'row-amount in' : 'row-amount'}>{l.type === 'income' ? '+' : ''}{inr(l.amount)}</span>;
+  const open = () => go(href('log', l.id));
+  if (isPC) {
+    return (
+      <button type="button" className="row bill-row" data-row onClick={open}>
+        <span>{dayLabel(l.date)}</span><span className="row-item" title={name}>{name}</span><span />
+        <span className="bill-category">{category && <><CategoryIcon icon={category.icon} hue={category.hue} size="s" /><span>{category.name}</span></>}</span>
+        <span>{accountById.get(l.accountId)?.name}</span>
+        {amount}
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="row bill-row" onClick={open}>
+      {category ? <CategoryIcon icon={category.icon} hue={category.hue} /> : <span className="tile tile-m" aria-hidden="true"><Icon name="check" /></span>}
+      <span className="row-text"><span className="row-item">{name}</span><span className="row-detail">{dayLabel(l.date)}</span></span>
+      {amount}
+    </button>
+  );
+}
+
 function BillRow({ bill: b, onOpen, isChosen }: { bill: Bill; onOpen: () => void; isChosen: boolean }) {
   const { today, categoryById, accountById, change } = useStore();
   const isPC = useIsPC();
+  const [isEditing, setIsEditing] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
   const { onContextMenu, menu } = useMenu(b.name, () => [
     { icon: 'check', label: b.isIncome ? 'Log as received' : 'Log as paid', onClick: onOpen },
     { icon: 'next', label: 'Skip this time', onClick: () => void change(`Skipped ${b.name} this time.`, () => engine.skipBill(b), () => engine.unskipBill(b)) },
-    { icon: 'edit', label: 'Edit', onClick: onOpen },
+    { icon: 'edit', label: 'Edit', onClick: () => setIsEditing(true) },
+    'line',
+    { icon: 'remove', label: 'Delete', danger: true, onClick: () => setIsRemoving(true) },
   ]);
+  const sheets = (
+    <>
+      {isEditing && <BillSheet bill={b} onClose={() => setIsEditing(false)} />}
+      {isRemoving && <DeleteBill bill={b} onClose={() => setIsRemoving(false)} />}
+    </>
+  );
   const category = b.category ? categoryById.get(b.category) : undefined;
   const [y, m, d] = b.nextDate.split('-').map(Number) as [number, number, number];
   const isLate = b.nextDate < today;
@@ -186,13 +244,14 @@ function BillRow({ bill: b, onOpen, isChosen }: { bill: Bill; onOpen: () => void
       <>
         <button type="button" className="row bill-row" data-row aria-current={isChosen || undefined} onClick={onOpen} onContextMenu={onContextMenu}>
           <span className={isLate ? 'over' : undefined}>{when}</span>
-          <span className="row-item">{b.name}</span>
+          <span className="row-item" title={b.name}>{b.name}</span>
           <span>{b.auto ? 'Logs itself' : REPEATS[b.repeat]}</span>
           <span className="bill-category">{category && <><CategoryIcon icon={category.icon} hue={category.hue} size="s" /><span>{category.name}</span></>}</span>
           <span>{accountById.get(b.accountId)?.name}</span>
           {amount}
         </button>
         {menu}
+        {sheets}
       </>
     );
   }

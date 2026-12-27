@@ -9,6 +9,12 @@ export const inr = (paise: number) => (paise % 100 === 0 ? whole : exact).format
 export const paiseToText = (paise: number | null) =>
   paise === null ? '' : paise % 100 === 0 ? String(paise / 100) : (paise / 100).toFixed(2);
 
+/** What is in an amount field, with commas: 125350 as 1,25,350. Anything else stays as it was typed. */
+export const groupDigits = (text: string) => text.replace(/^(-?)(\d{4,10})(\.\d*)?$/, (_, sign, n, rest = '') => sign + Number(n).toLocaleString('en-IN') + rest);
+
+/** Without paise, for amounts that are only a guide. */
+export const inrRounded = (paise: number) => inr(Math.ceil(paise / 100) * 100);
+
 /** Reads "1,245.50" as 124550. Null when it is not an amount above zero. */
 export function textToPaise(text: string): number | null {
   const m = text.trim().replace(/^₹\s*/, '').replace(/,/g, '').match(/^(\d{1,10})(?:\.(\d{0,2}))?$/);
@@ -63,8 +69,13 @@ export function dueLabel(date: string, today: string): string {
   return `Due ${dayLabel(date)}`;
 }
 
-/** Like `textToPaise`, but an empty box or 0 is zero and a minus is allowed. Null when it is not a number. */
+/** Like `textToPaise`, but an empty box or 0 is zero, a minus is allowed, and 500+120-40 is added up. Null when it is not a number. */
 export function textToSigned(text: string): number | null {
+  const sum = text.replace(/[\s₹,]/g, '').replace(/−/g, '-').match(/^-?[\d.]+([+-][\d.]+)+$/)?.[0].match(/[+-]?[\d.]+/g);
+  if (sum) return sum.reduce<number | null>((total, part) => {
+    const amount = textToSigned(part.replace(/^\+/, ''));
+    return total === null || amount === null ? null : total + amount;
+  }, 0);
   const m = text.trim().replace(/−/g, '-').match(/^(-)?\s*₹?\s*(.*)$/)!;
   const rest = m[2]!.replace(/,/g, '');
   if (rest === '' || /^0*(\.0{0,2})?$/.test(rest)) return 0;

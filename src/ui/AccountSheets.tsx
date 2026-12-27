@@ -22,6 +22,7 @@ export const ACCOUNT_KINDS: Record<AccountType, { label: string; icon: IconName 
   investment: { label: 'Investment', icon: 'trend' },
   loan: { label: 'Loan', icon: 'loan' },
 };
+const NICKNAMES: Record<AccountType, string> = { bank: 'salary account', credit: 'my card', cash: 'wallet', wallet: 'paytm', investment: 'sip', loan: 'home loan' };
 export const isDebt = (type: AccountType) => type === 'credit' || type === 'loan';
 
 /** Cards and loans are asked for as what is owed, so nobody types a minus. */
@@ -97,11 +98,11 @@ export function ReconcileSheet({ account, onClose }: { account: Account; onClose
         <p className="sheet-text">{owes ? `Here you owe ${inr(-account.balance)}.` : `Here it says ${inr(account.balance)}.`} What does {account.type === 'cash' ? 'your wallet' : 'your bank'} say?</p>
         <MoneyField label={owes ? 'You owe' : 'Real balance'} value={text} onChange={e => setText(e.target.value)} autoFocus error={amount === null ? 'Enter an amount.' : null} />
         <p className="sheet-text" role="status">
-          {difference === null ? '' : difference === 0 ? 'They match.' : `${inr(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'} than here. Look for a missed entry first. Adjusting adds one entry${account.offBudget ? '.' : ` and ${difference > 0 ? 'adds it to' : 'takes it from'} Ready to assign.`}`}
+          {difference === null ? '' : difference === 0 ? 'They match.' : `${inr(Math.abs(difference))} ${(difference > 0) === owes ? 'less' : 'more'} than here. Look for a missed entry first. Adjusting adds one entry${account.offBudget ? '.' : ` and ${difference > 0 ? 'adds it to' : 'takes it from'} Ready to assign.`}`}
         </p>
         <div className="sheet-actions">
           <span />
-          <button type="submit" className="button filled" aria-disabled={real === null}>{difference === 0 || difference === null ? 'Done' : 'Adjust'}</button>
+          <button type="submit" className="button filled" aria-disabled={real === null}>{difference === 0 || difference === null || amount === null ? 'Done' : `Set to ${inr(amount)}`}</button>
         </div>
       </form>
     </Sheet>
@@ -153,7 +154,7 @@ export function EditAccountSheet({ account, onClose, onGone, onCheck }: { accoun
     const isBlocked = (!isEmpty && account.balance !== 0) || usedBy.length > 0;
     if (isBlocked) {
       return (
-        <Sheet title="Not yet" onClose={() => setIsClosing(false)}>
+        <Sheet title={`${account.name} can’t close yet`} onClose={() => setIsClosing(false)}>
           <p className="sheet-text">
             {!isEmpty && account.balance !== 0
               ? `${account.balance > 0 ? `${account.name} still has ${inr(account.balance)}. Move it to another account` : `You still owe ${inr(-account.balance)} on ${account.name}. Pay it off`}, or check the balance and set it to zero.`
@@ -180,7 +181,7 @@ export function EditAccountSheet({ account, onClose, onGone, onCheck }: { accoun
     );
   }
   return (
-    <Sheet title="Edit account" onClose={onClose}>
+    <Sheet title={isPC ? `Nicknames for ${account.name}` : 'Edit account'} onClose={onClose}>
       <form
         onSubmit={e => {
           e.preventDefault();
@@ -190,12 +191,12 @@ export function EditAccountSheet({ account, onClose, onGone, onCheck }: { accoun
         {/* On a computer the name is changed where it stands. */}
         {!isPC && <TextField label="Name" value={name} onChange={e => setName(e.target.value)} error={isTaken ? 'You already have one with this name.' : null} />}
         <fieldset className="nicknames">
-          <legend>What you call it</legend>
+          <legend className={isPC ? 'sr-only' : undefined}>Other names you type for it</legend>
           {aliases.map(a => (
             <button key={a} type="button" className="nickname" aria-label={`Forget “${a}”`} onClick={() => setAliases(aliases.filter(x => x !== a))}>{a}<Icon name="close" /></button>
           ))}
           <span className="nickname-add">
-            <input aria-label="New nickname" placeholder="salary account" value={phrase} onChange={e => setPhrase(e.target.value)}
+            <input aria-label="New nickname" placeholder={NICKNAMES[account.type]} value={phrase} onChange={e => setPhrase(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && phrase.trim()) { e.preventDefault(); add(); } }} />
             <button type="button" className="icon-button" aria-label="Add nickname" onClick={add}><Icon name="add" /></button>
           </span>

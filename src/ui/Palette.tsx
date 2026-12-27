@@ -13,7 +13,7 @@ import { setLook } from './theme';
 type Hit = { id: string; group: string; label: string; detail?: string; icon: IconName | { icon: string; hue: number }; run: () => void };
 const SHOWN_ENTRIES = 6;
 
-export function Palette({ onClose, onLog, onKeys }: { onClose: () => void; onLog: () => void; onKeys: () => void }) {
+export function Palette({ onClose, onLog, onAddAccount, onKeys }: { onClose: () => void; onLog: () => void; onAddAccount: () => void; onKeys: () => void }) {
   const { accounts, bills, categories, logs, groups } = useStore();
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
@@ -30,15 +30,16 @@ export function Palette({ onClose, onLog, onKeys }: { onClose: () => void; onLog
   }, []);
 
   const all = useMemo((): Hit[] => {
-    const page = (label: string, to: string, icon: IconName): Hit => ({ id: to, group: 'Pages', label, icon, run: () => go(to) });
+    const page = (label: string, to: string, icon: IconName): Hit => ({ id: to, group: 'Page', label, icon, run: () => go(to) });
     const setting = (label: string, id: string, icon: IconName, run = () => go('#/settings')): Hit => ({ id, group: 'Settings', label, icon, run });
     return [
-      { id: 'new', group: 'Do', label: 'Log an entry', icon: 'add', run: onLog },
+      { id: 'new', group: 'Do', label: 'New entry', icon: 'add', run: onLog },
+      { id: 'account', group: 'Do', label: 'Add an account', icon: 'account', run: () => setTimeout(onAddAccount) },
       page('Log', '#/', 'logPage'), page('Budget', '#/budget', 'budget'), page('Bills', '#/bills', 'bills'),
       page('Accounts', '#/accounts', 'account'), page('Insights', '#/insights', 'chart'), page('Settings', '#/settings', 'settings'),
-      ...categories.filter(c => !c.hidden).map((c): Hit => ({ id: c.id, group: 'Categories', label: c.name, detail: groups.find(g => g.id === c.groupId)?.name, icon: c, run: () => go(href('budget', undefined, c.id)) })),
-      ...accounts.map((a): Hit => ({ id: a.id, group: 'Accounts', label: a.name, detail: a.closed ? 'Closed' : inr(a.balance), icon: ACCOUNT_KINDS[a.type].icon, run: () => go(href('accounts', a.id)) })),
-      ...bills.filter(b => !b.done).map((b): Hit => ({ id: b.id, group: 'Bills', label: b.name, detail: inr(b.amount), icon: 'repeat', run: () => go(href('bills', b.id)) })),
+      ...categories.filter(c => !c.hidden).map((c): Hit => ({ id: c.id, group: 'Category', label: c.name, detail: groups.find(g => g.id === c.groupId)?.name, icon: c, run: () => go(href('budget', undefined, c.id)) })),
+      ...accounts.map((a): Hit => ({ id: a.id, group: 'Account', label: a.name, detail: a.closed ? 'Closed' : inr(a.balance), icon: ACCOUNT_KINDS[a.type].icon, run: () => go(href('accounts', a.id)) })),
+      ...bills.filter(b => !b.done).map((b): Hit => ({ id: b.id, group: 'Bill', label: b.name, detail: inr(b.amount), icon: 'repeat', run: () => go(href('bills', b.id)) })),
       setting('Accent colour and style', 'look', 'palette'), setting('Sync your devices', 'sync', 'sync'), setting('Back up or open a backup', 'backup', 'download'),
       setting('Use the dark theme', 'dark', 'palette', () => setLook({ theme: 'dark' })), setting('Use the light theme', 'light', 'palette', () => setLook({ theme: 'light' })),
       setting('Keyboard shortcuts', 'keys', 'keyboard', onKeys),
@@ -47,10 +48,10 @@ export function Palette({ onClose, onLog, onKeys }: { onClose: () => void; onLog
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (text: string) => words.every(w => text.toLowerCase().includes(w));
-  const hits: Hit[] = words.length === 0 ? all.filter(h => h.group === 'Do' || h.group === 'Pages') : [
+  const entries = (found: typeof logs) => found.map((l): Hit => ({ id: l.id, group: 'Entry', label: l.item || 'Transfer', detail: `${inr(l.amount)}, ${dayLabel(l.date)}`, icon: 'cash', run: () => go(href('log', l.id)) }));
+  const hits: Hit[] = words.length === 0 ? [...all.filter(h => h.group === 'Do'), ...entries(logs.slice(0, 3)), ...all.filter(h => h.group === 'Page')] : [
     ...all.filter(h => fits(h.label)),
-    ...logs.filter(l => fits(`${l.item} ${l.payee ?? ''} ${l.amount / 100}`)).slice(0, SHOWN_ENTRIES)
-      .map((l): Hit => ({ id: l.id, group: 'Entries', label: l.item || 'Transfer', detail: `${inr(l.amount)}, ${dayLabel(l.date)}`, icon: 'cash', run: () => go(href('log', l.id)) })),
+    ...entries(logs.filter(l => fits(`${l.item} ${l.payee ?? ''} ${l.amount / 100}`)).slice(0, SHOWN_ENTRIES)),
   ];
   const chosen = Math.min(at, hits.length - 1);
   useEffect(() => {
@@ -90,7 +91,7 @@ export function Palette({ onClose, onLog, onKeys }: { onClose: () => void; onLog
             {typeof h.icon === 'string' ? <Icon name={h.icon} /> : <CategoryIcon icon={h.icon.icon} hue={h.icon.hue} size="s" />}
             <span>{h.label}</span>
             {h.detail && <small>{h.detail}</small>}
-            {(i === 0 || hits[i - 1]!.group !== h.group) && <small className="palette-group">{h.group}</small>}
+            {h.group !== 'Do' && <small className="palette-group">{h.group}</small>}
           </li>
         ))}
       </ul>
@@ -100,9 +101,9 @@ export function Palette({ onClose, onLog, onKeys }: { onClose: () => void; onLog
 }
 
 const KEYS: [string, [string, string][]][] = [
-  ['Everywhere', [['Ctrl K', 'Find anything'], ['N', 'Log an entry'], ['Alt 1 to 6', 'Go to a page'], ['Esc', 'Close, or go back one step'], ['?', 'This list']]],
+  ['Everywhere', [['Ctrl K', 'Find anything'], ['N', 'New entry'], ['Alt 1 to 6', 'Go to a page'], ['Ctrl Z', 'Undo the last change'], ['Esc', 'Close, or go back one step'], ['?', 'This list']]],
   ['In lists', [['↑ ↓', 'Move between rows'], ['Enter', 'Open the row'], ['Right click', 'What you can do with it']]],
-  ['On a page', [['/', 'Search entries'], ['[  ]', 'Previous and next month'], ['Tab', 'Next amount in the budget']]],
+  ['On a page', [['/', 'Search entries, on Log'], ['[  ]', 'Previous and next month, on Budget and Insights'], ['Tab', 'Next amount, on Budget']]],
 ];
 export const KeysSheet = ({ onClose }: { onClose: () => void }) => (
   <Sheet title="Keyboard shortcuts" onClose={onClose} isQuestion icon="keyboard">

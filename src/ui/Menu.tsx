@@ -18,6 +18,8 @@ export function useMenu(label: string, items: () => MenuItem[]) {
       if ((e.target as Element).closest('input, textarea')) return;
       e.preventDefault();
       e.stopPropagation();
+      // Closing the menu goes back to the row.
+      (e.currentTarget.matches('[data-row]') ? e.currentTarget as HTMLElement : e.currentTarget.querySelector<HTMLElement>('[data-row]'))?.focus({ preventScroll: true });
       setPlace({ x: e.clientX, y: e.clientY });
     },
     menu: place && <Menu label={label} items={items()} place={place} onClose={() => setPlace(null)} />,

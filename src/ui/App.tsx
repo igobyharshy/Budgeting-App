@@ -53,7 +53,7 @@ function Shell() {
     if (page === 'log') document.querySelector<HTMLElement>('.sentence textarea')?.focus();
     else setIsLogging(true);
   };
-  useKeys({ onFind: () => setTool('find'), onKeys: () => setTool('keys'), onLog: startLog, isReady: status === 'ready' });
+  useKeys({ onUndo: notice?.undo && (() => { notify(null); void notice.undo!(); }), onFind: () => setTool('find'), onKeys: () => setTool('keys'), onLog: startLog, isReady: status === 'ready' });
 
   useEffect(() => {
     // The keyboard makes the page shorter. The navigation bar would only take what is left.
@@ -68,10 +68,15 @@ function Shell() {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
+  const isMoved = useRef(false);
   useEffect(() => {
     document.title = `${page === 'log' ? '' : `${page[0]!.toUpperCase()}${page.slice(1)}, `}${APP_NAME}`;
     // A new page starts at its top.
     document.querySelector('.page')?.scrollTo(0, 0);
+    // So a screen reader and the Tab key start there too, unless the page has put the focus somewhere better.
+    const isInside = document.activeElement?.closest('.screen, dialog');
+    if (!isInside && isMoved.current) document.querySelector<HTMLElement>('.screen h1')?.focus({ preventScroll: true });
+    isMoved.current = true;
   }, [page, isPC ? '' : args.join('/')]);
 
   if (status === 'elsewhere' || status === 'failed') {
@@ -162,29 +167,31 @@ function Shell() {
       <Updates />
       {isLogging && <LogSheet onClose={() => setIsLogging(false)} onAddAccount={() => setIsAddingAccount(true)} />}
       {isAddingAccount && <AccountSheet onClose={() => setIsAddingAccount(false)} />}
-      {tool === 'find' && <Palette onClose={() => setTool(null)} onLog={startLog} onKeys={() => setTimeout(() => setTool('keys'))} />}
+      {tool === 'find' && <Palette onClose={() => setTool(null)} onLog={startLog} onAddAccount={() => setIsAddingAccount(true)} onKeys={() => setTimeout(() => setTool('keys'))} />}
       {tool === 'keys' && <KeysSheet onClose={() => setTool(null)} />}
     </div>
   );
 }
 
 /** Keys for a computer. Letters only count when nothing is being typed. */
-function useKeys({ onFind, onKeys, onLog, isReady }: { onFind: () => void; onKeys: () => void; onLog: () => void; isReady: boolean }) {
-  const latest = useRef({ onFind, onKeys, onLog });
-  latest.current = { onFind, onKeys, onLog };
+function useKeys({ onUndo, onFind, onKeys, onLog, isReady }: { onUndo?: () => void; onFind: () => void; onKeys: () => void; onLog: () => void; isReady: boolean }) {
+  const latest = useRef({ onUndo, onFind, onKeys, onLog });
+  latest.current = { onUndo, onFind, onKeys, onLog };
   useEffect(() => {
     if (!isReady) return;
     const press = (e: KeyboardEvent) => {
       if (currentDevice() !== 'pc' || e.defaultPrevented || document.querySelector('dialog[open], .welcome')) return;
-      const { onFind, onKeys, onLog } = latest.current;
+      const { onUndo, onFind, onKeys, onLog } = latest.current;
       const did = () => e.preventDefault();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') return did(), onFind();
       if (e.altKey && !e.ctrlKey && /^Digit[1-6]$/.test(e.code)) {
         did();
         return go(['#/', '#/budget', '#/bills', '#/accounts', '#/insights', '#/settings'][Number(e.code[5]) - 1]!);
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const active = document.activeElement as HTMLElement | null;
+      const isTyping = active?.matches('input:not([type=radio], [type=checkbox]), textarea, select');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && onUndo && !isTyping) return did(), onUndo();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const row = active?.closest('[data-row]');
       if (row && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         did();
@@ -192,10 +199,15 @@ function useKeys({ onFind, onKeys, onLog, isReady }: { onFind: () => void; onKey
         return rows[rows.indexOf(row as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
       }
       if (e.key === 'Escape') return document.querySelector<HTMLElement>('[data-key=Escape]')?.click();
-      if (active?.matches('input:not([type=radio], [type=checkbox]), textarea, select')) return;
+      if (isTyping) return;
       if (e.key === 'n' || e.key === 'N') return did(), onLog();
       if (e.key === '?') return did(), onKeys();
       const button = ['/', '[', ']'].includes(e.key) && document.querySelector<HTMLElement>(`[data-key="${e.key}"]:not(:disabled)`);
+      if (!button && e.key === '/') {
+        did();
+        go('#/');
+        return void setTimeout(() => document.querySelector<HTMLElement>('[data-key="/"]')?.focus());
+      }
       if (!button) return;
       did();
       if (button.matches('input')) button.focus();
@@ -207,10 +219,10 @@ function useKeys({ onFind, onKeys, onLog, isReady }: { onFind: () => void; onKey
 }
 
 function LogSheet({ onClose, onAddAccount }: { onClose: () => void; onAddAccount: () => void }) {
-  const [text, setText] = useState('');
+  const { draft, setDraft } = useStore();
   return (
     <Sheet title="Log" onClose={onClose} width="l">
-      <QuickLog text={text} onText={setText} onSaved={onClose} onAddAccount={onAddAccount} autoFocus />
+      <QuickLog text={draft} onText={setDraft} onSaved={onClose} onAddAccount={onAddAccount} autoFocus />
     </Sheet>
   );
 }

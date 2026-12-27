@@ -38,6 +38,8 @@ export function EntryEditor({ log, onClose, onSaved }: Props) {
   const [fields, setFields] = useState<Fields>(() => fieldsFromLog(log));
   const [problem] = problemsIn(fields);
   const id = useRef(log.id);
+  // Undo goes back to how it was opened, however many pauses there were in the typing.
+  const opened = useRef(fields);
   // One change at a time, because each one needs the id the last one made.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -52,7 +54,9 @@ export function EntryEditor({ log, onClose, onSaved }: Props) {
     value: fields,
     problem: problem ? FIX[problem]! : null,
     onProblem: why => notify({ text: `${log.item || 'The entry'} stays as it was. ${why}` }),
-    save: (next, before) => {
+    wait: isPC ? 700 : undefined,
+    save: next => {
+      const before = opened.current;
       queue.current = queue.current.then(async () => {
         if (await replace(toDraft(next, accounts))) {
           notify({ text: `Changed ${next.item || 'the transfer'}.`, undo: async () => { setFields(before); drop(); onClose(); await replace(toDraft(before, accounts)); } });
@@ -89,13 +93,13 @@ export function EntryEditor({ log, onClose, onSaved }: Props) {
         onClose();
       }}
     >
-      {isPC ? <EntryForm fields={fields} onChange={edit} /> : (
+      {isPC ? <EntryForm fields={fields} onChange={edit} problem={problem} /> : (
         <>
           <EntryFields fields={fields} onChange={edit} />
           {fields.type !== 'transfer' && <PayeeField fields={fields} onChange={edit} />}
         </>
       )}
-      <p className="form-error" role="status">{problem ? FIX[problem] : ''}</p>
+      {!isPC && <p className="form-error" role="status">{problem ? FIX[problem] : ''}</p>}
       <div className="sheet-actions">{deleteButton}</div>
       {/* Enter in a field needs a submit button to press. */}
       <button type="submit" hidden />
@@ -110,20 +114,21 @@ const PayeeField = ({ fields: f, onChange }: FormProps) => (
 );
 
 /** The same fields as EntryFields, with a label in front of each, for a mouse. */
-function EntryForm({ fields: f, onChange }: FormProps) {
+function EntryForm({ fields: f, onChange, problem }: FormProps & { problem?: string }) {
   const { accounts, groups, categoryById } = useStore();
+  const wrong = (name: string) => (problem === name ? FIX[name]! : null);
   const isTransfer = f.type === 'transfer';
   const category = f.category ? categoryById.get(f.category) : undefined;
   const account = (key: 'accountId' | 'toAccountId', label: string, name: string) => (
-    <SelectField label={label} name={name} value={f[key] ?? ''} onChange={value => onChange({ [key]: value })}>
+    <SelectField label={label} name={name} hint={wrong(key === 'accountId' ? 'account' : 'toAccount') ?? undefined} value={f[key] ?? ''} onChange={value => onChange({ [key]: value })}>
       {!f[key] && <option value="" disabled>Choose an account</option>}
       {accounts.filter(a => !a.closed || a.id === f[key]).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
     </SelectField>
   );
   return (
     <>
-      <TextField label={isTransfer ? 'Note' : 'What'} aria-label="Item" value={f.item} onChange={e => onChange({ item: e.target.value })} />
-      <MoneyField label="Amount" aria-label="Amount in rupees" value={f.amountText} onChange={e => onChange({ amountText: e.target.value })} />
+      <TextField label={isTransfer ? 'Note' : 'What'} aria-label="Item" value={f.item} error={wrong('item')} onChange={e => onChange({ item: e.target.value })} />
+      <MoneyField label="Amount" aria-label="Amount in rupees" value={f.amountText} error={wrong('amount')} onChange={e => onChange({ amountText: e.target.value })} />
       {takesCategory(f, accounts) && (
         <SelectField label="Category" value={category?.id ?? ''} onChange={value => onChange({ category: value || null })}>
           <option value="">No category yet</option>

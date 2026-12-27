@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 
 import type { Category, Group } from '../engine/types';
 import { useIsPC } from './device';
+import { groupDigits } from './format';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Sheet } from './Sheet';
@@ -20,7 +21,7 @@ export function TopBar({ title, up, children }: { title: ReactNode; /** The page
   return (
     <header className="top-bar">
       {up && !isPC && <button type="button" className="icon-button" aria-label="Back" onClick={() => goUp(up)}><Icon name="back" /></button>}
-      <h1>{title}</h1>
+      <h1 tabIndex={-1}>{title}</h1>
       {children}
     </header>
   );
@@ -43,7 +44,7 @@ export function SettingsButton() {
 export function MonthSwitch({ label, onPrevious, onNext, onNow }: { label: string; onPrevious: (() => void) | null; onNext: (() => void) | null; /** Back to this month, when it is another one. */ onNow: (() => void) | null }) {
   const isPC = useIsPC();
   return (
-    <div className="month-switch">
+    <div className={onNow ? 'month-switch month-switch-other' : 'month-switch'}>
       <button type="button" className="icon-button" aria-label="Previous month" title={isPC ? 'Previous month ([)' : undefined} disabled={!onPrevious} onClick={onPrevious ?? undefined} data-key="["><Icon name="previous" /></button>
       <h2 aria-live="polite">{label}</h2>
       <button type="button" className="icon-button" aria-label="Next month" title={isPC ? 'Next month (])' : undefined} disabled={!onNext} onClick={onNext ?? undefined} data-key="]"><Icon name="next" /></button>
@@ -63,16 +64,28 @@ export function TextField({ label, error, hint, prefix, ...input }: FieldProps) 
       <label htmlFor={id}>{label}</label>
       <div className="field-box">
         {prefix && <span aria-hidden="true">{prefix}</span>}
-        <input id={id} aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined} {...input} />
+        <input id={id} data-autofocus={input.autoFocus || undefined} aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined} {...input} />
       </div>
       {note && <p id={`${id}-note`} className="field-note" role={error ? 'alert' : undefined}>{note}</p>}
     </div>
   );
 }
 
-export const MoneyField = (props: Omit<FieldProps, 'prefix'>) => (
-  <TextField prefix="₹" inputMode="decimal" autoComplete="off" placeholder="0" {...props} />
-);
+/** Shows an amount with its commas while it is not being typed. */
+export function useGrouped(value: string) {
+  const [isTyping, setIsTyping] = useState(false);
+  return { shown: isTyping ? value : groupDigits(value), typing: { onFocus: () => setIsTyping(true), onBlur: () => setIsTyping(false) } };
+}
+
+export function AmountInput({ value, onFocus, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onBlur'> & { value: string }) {
+  const { shown, typing } = useGrouped(value);
+  return <input inputMode="decimal" autoComplete="off" value={shown} {...props} onBlur={typing.onBlur} onFocus={e => { typing.onFocus(); onFocus?.(e); }} />;
+}
+
+export function MoneyField({ value, ...props }: Omit<FieldProps, 'prefix' | 'value'> & { value: string }) {
+  const { shown, typing } = useGrouped(value);
+  return <TextField prefix="₹" inputMode="decimal" autoComplete="off" placeholder="0" value={shown} {...typing} {...props} />;
+}
 
 export function SelectField({ label, name, value, onChange, children, hint }: { label: string; /** Read out in place of a short label. */ name?: string; value: string; onChange: (value: string) => void; children: ReactNode; hint?: string }) {
   const id = useId();
@@ -189,7 +202,7 @@ export function Confirm({ title, children, action, isReady = true, onConfirm, on
   );
 }
 
-/** `share` is 0 to 1. More than 1 fills the bar. */
-export const Bar = ({ share, tone }: { share: number; tone: 'good' | 'short' | 'over' | 'plain' }) => (
-  <span className={`bar bar-${tone}`} aria-hidden="true"><span style={{ scale: `${Math.min(1, Math.max(0, share))} 1` }} /></span>
+/** How much of the money is used, 0 to 1. */
+export const Bar = ({ share, isOver }: { share: number; isOver: boolean }) => (
+  <span className={isOver ? 'bar bar-over' : 'bar'} aria-hidden="true"><span style={{ scale: `${Math.min(1, Math.max(0, share))} 1` }} /></span>
 );

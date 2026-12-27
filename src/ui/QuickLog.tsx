@@ -216,7 +216,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
                 fields={f}
                 onChange={patch => change(i, patch)}
                 label={many ? f.item || `entry ${i + 1}` : ''}
-                note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={leftAfter(fields, i, month, x => takesCategory(x, accounts))} bill={paid[i] ?? null} onNotBill={() => change(i, { billId: null })} />}
+                note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={textToPaise(f.amountText) === null ? null : leftAfter(fields, i, month, x => takesCategory(x, accounts))} bill={paid[i] ?? null} onNotBill={() => change(i, { billId: null })} />}
                 parts={{ account: !sharesAccount, when: !sharesWhen, type: isPC || !many }}
               />
             ))}
@@ -247,12 +247,12 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
           )}
 
           {/* The question above already has the buttons that move things along. */}
-          <button ref={saveButton} type="submit" hidden={asksForAccount} className="button filled save" aria-disabled={problem !== null}>
+          <div className="save-bar" hidden={asksForAccount}><button ref={saveButton} type="submit" className="button filled save" aria-disabled={problem !== null}>
             {problem === 'amount' ? 'Add the amount'
               : problem === 'item' ? 'Say what it was'
               : many ? `Log ${fields.length} for ${inr(total)}`
               : `Log ${inr(total)}`}{isPC && problem === null && <kbd>Enter</kbd>}
-          </button>
+          </button></div>
         </form>
       )}
     </section>

@@ -4,6 +4,7 @@ import * as cloud from '../engine/cloud';
 import type { AuthProblem } from '../engine/auth';
 import { AuthError } from '../engine/cloud';
 import { useIsPC } from './device';
+import { Icon } from './Icon';
 import { Choice, TextField } from './parts';
 import { Sheet } from './Sheet';
 import { useStore } from './store';
@@ -71,7 +72,7 @@ export function SyncSheet({ email: known, startsAtSignIn, onClose }: { email?: s
     );
   }
   return (
-    <Sheet title={startsAtSignIn ? 'Open your budget' : 'Sync your devices'} onClose={onClose}>
+    <Sheet title={startsAtSignIn ? 'Open your budget' : 'Sync your devices'} onClose={onClose} isQuestion={startsAtSignIn} icon="sync">
       <form
         onSubmit={e => {
           e.preventDefault();
@@ -83,7 +84,8 @@ export function SyncSheet({ email: known, startsAtSignIn, onClose }: { email?: s
         <p className="sheet-text">Your budget stays on this device and works offline. An account keeps a copy, so your phone and computer show the same thing.</p>
         <TextField label="Email" type="email" autoFocus={isPC} autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
         <TextField label="Password" type="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)}
-          hint={mode === 'up' ? `At least ${MIN_PASSWORD} characters. It can’t be reset by email, so save it somewhere safe.` : undefined} />
+          hint={mode === 'up' ? `At least ${MIN_PASSWORD} characters` : undefined} />
+        {mode === 'up' && <p className="caution"><Icon name="warning" />Save the password somewhere safe. It can’t be reset by email.</p>}
         <p className="form-error" role="alert">{problem}</p>
         <div className="sheet-actions">
           <button type="button" className="button text" onClick={onClose}>Not now</button>

@@ -29,6 +29,7 @@ import signOut from '@material-symbols/svg-500/rounded/logout.svg?raw';
 import more from '@material-symbols/svg-500/rounded/more_vert.svg?raw';
 import up from '@material-symbols/svg-500/rounded/arrow_upward.svg?raw';
 import down from '@material-symbols/svg-500/rounded/arrow_downward.svg?raw';
+import grip from '@material-symbols/svg-500/rounded/drag_handle.svg?raw';
 import keyboard from '@material-symbols/svg-500/rounded/keyboard.svg?raw';
 import palette from '@material-symbols/svg-500/rounded/palette.svg?raw';
 import visible from '@material-symbols/svg-500/rounded/visibility.svg?raw';
@@ -85,7 +86,7 @@ export const CATEGORY_ICON_NAMES: Record<keyof typeof CATEGORY_ICONS, string> = 
 };
 
 const ICONS = {
-  add, account, accountFill, bank, back, forward, chart, chartFill, category, check, checkCircle, previous, next, close, cloud, cloudOff, card, remove, download,
+  add, account, accountFill, bank, back, forward, chart, chartFill, category, check, checkCircle, previous, next, close, grip, cloud, cloudOff, card, remove, download,
   logPage, logPageFill, edit, date, repeat, target, loan, lock, signOut, more, cash, budget, budgetFill, bills, billsFill, time, search, settings, settingsFill,
   move, sync, type, trend, tune, upload, hidden, visible, warning, mark, up, down, keyboard, palette, ...CATEGORY_ICONS,
 };

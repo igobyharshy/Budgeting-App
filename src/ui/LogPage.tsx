@@ -5,6 +5,9 @@ import { APP_NAME } from '../app.config';
 import { inMonth, isIncome, spending, visibleCategories } from '../budget/plan';
 import type { Bill, BudgetMonth, Log } from '../engine';
 import { PaySheet } from './BillSheets';
+import { overspent } from './BudgetPage';
+import { MoveSheet } from './BudgetSheets';
+import { SortList } from './SortList';
 import { useIsPC } from './device';
 import { EditSheet, EntryEditor } from './EditSheet';
 import { daysUntil, dueLabel, inr, monthLabel } from './format';
@@ -26,7 +29,8 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
   const { status, logs, bills, today, accounts, categoryById } = useStore();
   const isPC = useIsPC();
   const month = useMonth(today.slice(0, 7));
-  const [text, setText] = useState('');
+  const { draft: text, setDraft: setText } = useStore();
+  const [covering, setCovering] = useState<string | null>(null);
   const [editing, setEditing] = useState<(Log & { openedAs?: string }) | null>(null);
   const [paying, setPaying] = useState<Bill | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
@@ -53,12 +57,12 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
 
   const needs: Need[] = [];
   if (month) {
-    const over = month.budgeted > 0 ? visibleCategories(month).filter(c => c.balance < 0) : [];
+    const over = month.budgeted > 0 ? overspent(month) : [];
     if (over.length) {
       const total = inr(over.reduce((sum, c) => sum - c.balance, 0));
       needs.push({
         id: 'over', icon: 'warning', tone: 'over', text: over.length === 1 ? `${over[0]!.name} is ${total} over` : `${over.length} categories are ${total} over`,
-        action: 'Cover', onClick: () => go(over.length === 1 ? href('budget', month.month, over[0]!.id) : '#/budget'),
+        action: 'Cover', onClick: () => setCovering(over[0]!.id),
       });
     }
     if (month.toBudget < 0 && month.budgeted > 0) needs.push({ id: 'ready', icon: 'warning', tone: 'over', text: `You assigned ${inr(-month.toBudget)} more than you have`, action: 'Fix', onClick: () => go('#/budget') });
@@ -76,6 +80,9 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
     });
   }
   if (month && month.toBudget > 0) needs.push({ id: 'ready', icon: 'budget', tone: 'ask', text: `${inr(month.toBudget)} is ready to assign`, action: 'Assign', onClick: () => go('#/budget') });
+
+  // One more line takes no more room than the button that would hide it.
+  const shownNeeds = needs.slice(0, showsAllNeeds || needs.length === SHOWN_NEEDS + 1 ? undefined : SHOWN_NEEDS);
 
   const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const found = useMemo(() => {
@@ -104,7 +111,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
     <section className="needs" aria-label="Needs attention">
       {isPC && <h2>To do</h2>}
       <ul className="group">
-        {needs.slice(0, showsAllNeeds ? undefined : SHOWN_NEEDS).map(n => (
+        {shownNeeds.map(n => (
           <li key={n.id}>
             <button type="button" className={`need need-${n.tone}`} onClick={n.onClick}>
               <Icon name={n.icon} /><span>{n.text}</span><span className="need-action">{n.action}</span>
@@ -112,8 +119,8 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
           </li>
         ))}
       </ul>
-      {needs.length > SHOWN_NEEDS && !showsAllNeeds && (
-        <button type="button" className="button text" onClick={() => setShowsAllNeeds(true)}>Show {needs.length - SHOWN_NEEDS} more</button>
+      {needs.length > shownNeeds.length && (
+        <button type="button" className="button text" onClick={() => setShowsAllNeeds(true)}>Show {needs.length - shownNeeds.length} more</button>
       )}
     </section>
   );
@@ -140,10 +147,12 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
       </div>
 
       <main ref={page} className="page">
+        {/* What needs doing stands above the list, so both arrive together. */}
+        {(isPC || month) && <>
         {!isPC && query !== null && search}
         {!isPC && !isFiltered && logs.length > 0 && (
           <a className="month-line" {...link('#/insights')}>
-            <span><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today)}</span><Icon name="next" />
+            <span><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today)}</span><span className="month-line-to">Insights<Icon name="next" /></span>
           </a>
         )}
         {!isPC && !isFiltered && <UpdateCard />}
@@ -166,8 +175,14 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
             </ul>
           </Empty>
         )}
-        {isFiltered && found.length === 0 && <p className="hint">Nothing matches “{query}”.</p>}
-        <Ledger logs={found} onOpen={setEditing} fresh={fresh} chosenId={editing?.id} />
+        {isFiltered && found.length === 0 && (
+          <div className="filter-note">
+            <p>{words.length ? `Nothing matches “${query}”.` : 'Every entry has a category now.'}</p>
+            <button type="button" className="button tonal" onClick={() => { setQuery(isPC ? '' : null); setOnlyUnsorted(false); }}>{words.length ? 'Clear search' : 'Show all entries'}</button>
+          </div>
+        )}
+        {isUnsortedView && !words.length ? <SortList logs={found} onOpen={setEditing} /> : <Ledger logs={found} onOpen={setEditing} fresh={fresh} chosenId={editing?.id} />}
+        </>}
       </main>
       {isPC && (
         <aside className="pane" aria-label={editing ? 'Edit entry' : 'This month'}>
@@ -186,6 +201,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
       {children}
 
       {!isPC && editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} onSaved={id => setFresh(new Set([id]))} />}
+      {covering && month && <MoveSheet month={month} coverId={covering} onClose={() => setCovering(null)} />}
       {paying && <PaySheet bill={paying} onClose={() => setPaying(null)} />}
     </div>
   );
@@ -203,14 +219,14 @@ function MonthPane({ month, spent, needs }: { month: BudgetMonth | null; spent: 
   return (
     <>
       <header className="pane-head"><h2>{monthLabel(thisMonth, today)}</h2></header>
-      <div className="pane-body">
+      {month && <div className="pane-body">
         {needs}
         <section className="month-facts" aria-label="This month">
           <p className="big">{inr(spent)}</p>
           <p className="figure-label">spent</p>
           <dl className="facts">
             <div><dt>Income</dt><dd>{inr(income)}</dd></div>
-            {month && isPlanned && <div><dt>Ready to assign</dt><dd className={month.toBudget < 0 ? 'over' : undefined}>{inr(month.toBudget)}</dd></div>}
+            {isPlanned && <div><dt>Ready to assign</dt><dd className={month.toBudget < 0 ? 'over' : undefined}>{inr(month.toBudget)}</dd></div>}
           </dl>
         </section>
         {used.length > 0 && (
@@ -229,7 +245,7 @@ function MonthPane({ month, spent, needs }: { month: BudgetMonth | null; spent: 
             {used.length > SHOWN_CATEGORIES && <a className="inline-link" {...link('#/budget')}>All {used.length} in Budget</a>}
           </section>
         )}
-      </div>
+      </div>}
     </>
   );
 }
