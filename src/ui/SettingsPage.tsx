@@ -13,6 +13,7 @@ import { useCloud, useStore } from './store';
 import { PasswordSheet, problemText, SyncSheet } from './SyncSheet';
 import { savedTheme, setTheme } from './theme';
 import type { Theme } from './theme';
+import { UpdateSettings } from './Updates';
 
 type Open = 'sync' | 'password' | 'sign-out' | 'delete' | 'licences' | 'replaced' | null;
 
@@ -113,6 +114,7 @@ export function SettingsPage() {
           </ul>
           <input ref={picker} type="file" hidden aria-label="Backup file" accept=".zip,.json,.ynab4,application/zip,application/json" onChange={e => { setIsRestoring(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </section>
+        <UpdateSettings />
         <section className="list-section">
           <h2>About</h2>
           <ul className="group"><li><ListRow icon="mark" label={`${APP_NAME} ${__APP_VERSION__}`} detail="Built on Actual Budget. Licences" onClick={() => setOpen('licences')} /></li></ul>

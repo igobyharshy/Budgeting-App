@@ -15,6 +15,7 @@ import type { Page } from './router';
 import { SettingsPage } from './SettingsPage';
 import { Sheet } from './Sheet';
 import { StoreProvider, useCloud, useStore } from './store';
+import { UpdateRailItem, Updates, UpdateSnackbar } from './Updates';
 import { needsWelcome, Welcome } from './Welcome';
 
 const TABS: { page: Page; label: string; icon: IconName; active: IconName }[] = [
@@ -75,14 +76,14 @@ function Shell() {
 
   const snackbar = (
     <div className="snackbar-area" role="status">
-      {notice && (
+      {notice ? (
         <div className="snackbar" key={notice.text}>
           <span>{notice.text}</span>
           {notice.undo && (
             <button type="button" onClick={() => { notify(null); void notice.undo!(); }}>Undo</button>
           )}
         </div>
-      )}
+      ) : page !== 'settings' && <UpdateSnackbar />}
     </div>
   );
 
@@ -105,6 +106,7 @@ function Shell() {
             );
           })}
         </ul>
+        <UpdateRailItem />
         <a className="nav-item rail-settings" aria-current={page === 'settings' ? 'page' : undefined} {...link('#/settings')}>
           <span className="nav-icon">
             <Icon name={page === 'settings' ? 'settingsFill' : 'settings'} />
@@ -127,6 +129,7 @@ function Shell() {
         {page !== 'log' && snackbar}
       </div>
 
+      <Updates />
       {isLogging && <LogSheet onClose={() => setIsLogging(false)} onAddAccount={() => setIsAddingAccount(true)} />}
       {isAddingAccount && <AccountSheet onClose={() => setIsAddingAccount(false)} />}
     </div>

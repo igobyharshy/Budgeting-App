@@ -9,3 +9,4 @@ playwright-report/
 *.apk
 *.keystore
 desktop/release/
+tests/update/feed/

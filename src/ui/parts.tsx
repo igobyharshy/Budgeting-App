@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Sheet } from './Sheet';
 import { goUp, link } from './router';
+import { useUpdates } from './updater';
 
 /** A top app bar. `up` is the page above, for pages that are inside another. */
 export function TopBar({ title, up, children }: { title: ReactNode; up?: string; children?: ReactNode }) {
@@ -19,9 +20,15 @@ export function TopBar({ title, up, children }: { title: ReactNode; up?: string;
   );
 }
 
-export const SettingsButton = () => (
-  <a className="icon-button settings-button" aria-label="Settings" {...link('#/settings')}><Icon name="settings" /></a>
-);
+export function SettingsButton() {
+  const hasUpdate = Boolean(useUpdates()?.latest);
+  return (
+    <a className="icon-button settings-button" aria-label={hasUpdate ? 'Settings, update available' : 'Settings'} {...link('#/settings')}>
+      <Icon name="settings" />
+      {hasUpdate && <span className="update-dot" />}
+    </a>
+  );
+}
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string | null; hint?: string; prefix?: string };
 

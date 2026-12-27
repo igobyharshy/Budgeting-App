@@ -1,9 +1,12 @@
 // The web app in a window of its own. It has no access to the computer beyond
-// what a web page has: no Node in the page, and links open in the browser.
+// what a web page has, except to update the app (preload.cjs): no Node in the
+// page, and links open in the browser.
 const { app, BrowserWindow, Menu, nativeTheme, net, protocol, shell } = require('electron');
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+
+const { startUpdates } = require('./updates.cjs');
 
 const ROOT = path.join(__dirname, 'app');
 const HOME = 'app://spendwell/index.html';
@@ -40,7 +43,7 @@ function open() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#101411' : '#f1f5ee',
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   if (isMaximized) window.maximize();
   window.once('ready-to-show', () => window.show());
@@ -54,6 +57,7 @@ function open() {
   window.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('app://spendwell/')) event.preventDefault();
   });
+  startUpdates(window);
   void window.loadURL(HOME);
 }
 

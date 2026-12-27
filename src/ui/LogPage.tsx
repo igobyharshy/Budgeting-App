@@ -14,6 +14,7 @@ import { Empty, SettingsButton } from './parts';
 import { QuickLog } from './QuickLog';
 import { go, href } from './router';
 import { useMonth, useStore } from './store';
+import { UpdateCard } from './Updates';
 
 const EXAMPLES = ['Auto 80 cash', 'Lunch 240 with my SBI card', '2 coffees 180 each, HDFC credit card', 'Kal petrol 500 cash'];
 const SHOWN_NEEDS = 3;
@@ -110,6 +111,7 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
           </label>
         )}
 
+        {!isFiltered && <UpdateCard />}
         {!isFiltered && needs.length > 0 && logs.length > 0 && (
           <section className="needs" aria-label="Needs attention">
             <ul className="group">
