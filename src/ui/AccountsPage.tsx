@@ -3,18 +3,21 @@ import { useState } from 'react';
 import * as engine from '../engine';
 import type { Account, Log } from '../engine';
 import { ACCOUNT_KINDS, accountBalance, EditAccountSheet, isDebt, ReconcileSheet } from './AccountSheets';
+import { useIsPC } from './device';
 import { EditSheet } from './EditSheet';
 import { inr } from './format';
 import { Icon } from './Icon';
 import { Ledger } from './Ledger';
-import { SettingsButton, TopBar } from './parts';
+import { NameField, SettingsButton, TopBar } from './parts';
 import { go, goUp, href, link } from './router';
 import { useStore } from './store';
 
 export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: () => void }) {
   const { accounts, accountById } = useStore();
-  const chosen = accountId ? accountById.get(accountId) : undefined;
+  const isPC = useIsPC();
   const open = accounts.filter(a => !a.closed);
+  // A computer always has room for one, so there is no empty half.
+  const chosen = (accountId ? accountById.get(accountId) : undefined) ?? (isPC ? (open[0] ?? accounts[0]) : undefined);
   const sections = [
     { title: 'Cash and bank', accounts: open.filter(a => !a.offBudget && a.type !== 'credit') },
     { title: 'Credit cards', accounts: open.filter(a => !a.offBudget && a.type === 'credit') },
@@ -24,14 +27,19 @@ export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: 
   const has = open.filter(a => a.balance > 0).reduce((s, a) => s + a.balance, 0);
   const owes = open.filter(a => a.balance < 0).reduce((s, a) => s - a.balance, 0);
 
+  if (!isPC && chosen) return <main className="work-page"><AccountPane key={chosen.id} account={chosen} /></main>;
   return (
-    <main className="split" data-detail={chosen ? true : undefined}>
-      <div className="split-main">
-        <TopBar title="Accounts">
-          <button type="button" className="icon-button" aria-label="Add an account" onClick={onAdd}><Icon name="add" /></button>
-          <SettingsButton />
-        </TopBar>
-        <div className="page">
+    <main className="work-page accounts-page">
+      <TopBar title="Accounts">
+        {isPC ? <button type="button" className="button tonal" onClick={onAdd}><Icon name="add" />Add an account</button> : (
+          <div className="top-bar-actions">
+            <button type="button" className="icon-button" aria-label="Add an account" onClick={onAdd}><Icon name="add" /></button>
+            <SettingsButton />
+          </div>
+        )}
+      </TopBar>
+      <div className="work work-list">
+        <div className="page rows">
           <section className="hero" aria-label="Net worth">
             <p className="hero-label">Net worth</p>
             <p className="hero-amount">{inr(has - owes)}</p>
@@ -42,10 +50,10 @@ export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: 
               <h2><span>{s.title}</span>{s.title !== 'Closed' && s.accounts.length > 1 && <span>{inr(s.accounts.reduce((t, a) => t + a.balance, 0))}</span>}</h2>
               <ul className="group">
                 {s.accounts.map(a => (
-                  <li key={a.id} className={a.id === chosen?.id ? 'chosen' : undefined}>
-                    <a className="list-row" {...link(href('accounts', a.id))} aria-current={a.id === chosen?.id || undefined}>
+                  <li key={a.id}>
+                    <a className="list-row" data-row {...link(href('accounts', a.id))} aria-current={a.id === chosen?.id || undefined}>
                       <span className={`tile tile-m account-tile account-${a.type}`} aria-hidden="true"><Icon name={ACCOUNT_KINDS[a.type].icon} /></span>
-                      <span className="list-text"><span>{a.name}</span><small>{ACCOUNT_KINDS[a.type].label}</small></span>
+                      <span className="list-text"><span>{a.name}</span>{!isPC && a.name !== ACCOUNT_KINDS[a.type].label && <small>{ACCOUNT_KINDS[a.type].label}</small>}</span>
                       <span className="row-amount">{accountBalance(a)}</span>
                     </a>
                   </li>
@@ -53,43 +61,63 @@ export function AccountsPage({ accountId, onAdd }: { accountId?: string; onAdd: 
               </ul>
             </section>
           ))}
-          <div className="add-more"><button type="button" className="button tonal" onClick={onAdd}><Icon name="add" />Add an account</button></div>
         </div>
+        {isPC && chosen && <section className="pane" aria-label={chosen.name}><AccountPane key={chosen.id} account={chosen} /></section>}
       </div>
-      {chosen && <AccountPane key={chosen.id} account={chosen} />}
     </main>
   );
 }
 
 function AccountPane({ account: a }: { account: Account }) {
-  const { logs, change } = useStore();
+  const { accounts, logs, change } = useStore();
   const [open, setOpen] = useState<'check' | 'edit' | null>(null);
   const [editing, setEditing] = useState<Log | null>(null);
   const own = logs.filter(l => l.accountId === a.id || l.toAccountId === a.id);
+  const isPC = useIsPC();
+  const others = accounts.filter(x => x.id !== a.id);
+  const isOwed = isDebt(a.type) && a.balance < 0;
   return (
-    <section className="split-detail" aria-label={a.name}>
-      <header className="top-bar">
-        <button type="button" className="icon-button" aria-label="Back to accounts" onClick={() => goUp('#/accounts')}><Icon name="back" className="narrow-only" /><Icon name="close" className="wide-only" /></button>
-        <h1>{a.name}</h1>
-        <div className="top-bar-actions">
-          {!a.closed && <button type="button" className="icon-button" aria-label="Edit account" onClick={() => setOpen('edit')}><Icon name="edit" /></button>}
-        </div>
-      </header>
-      <div className="page detail">
+    <>
+      {isPC ? (
+        <header className="pane-head">
+          <h2>{a.closed ? a.name : (
+            <NameField label="Account name" name={a.name} isTaken={name => others.some(x => x.name.toLowerCase() === name.toLowerCase())}
+              onRename={name => void change(`Changed ${name}.`, () => engine.renameAccount(a.id, name), () => engine.renameAccount(a.id, a.name))} />
+          )}</h2>
+          <p className="pane-line">{ACCOUNT_KINDS[a.type].label}{a.offBudget && ', outside the budget'}</p>
+          {a.closed
+            ? <button type="button" className="button tonal" onClick={() => void change(`Opened ${a.name} again.`, () => engine.reopenAccount(a.id))}>Open again</button>
+            : (
+              <>
+                <button type="button" className="button tonal" onClick={() => setOpen('check')}><Icon name="check" />Check the balance</button>
+                <button type="button" className="icon-button" aria-label="Edit account" title="Nicknames and closing" onClick={() => setOpen('edit')}><Icon name="edit" /></button>
+              </>
+            )}
+        </header>
+      ) : (
+        <header className="top-bar">
+          <button type="button" className="icon-button" aria-label="Back to accounts" onClick={() => goUp('#/accounts')}><Icon name="back" /></button>
+          <h1>{a.name}</h1>
+          <div className="top-bar-actions">
+            {!a.closed && <button type="button" className="icon-button" aria-label="Edit account" onClick={() => setOpen('edit')}><Icon name="edit" /></button>}
+          </div>
+        </header>
+      )}
+      <div className={isPC ? 'pane-body detail' : 'page detail'}>
         <section className="figure">
-          <p className="big">{inr(isDebt(a.type) && a.balance < 0 ? -a.balance : a.balance)}</p>
-          <p className="figure-label">{isDebt(a.type) && a.balance < 0 ? 'owed' : a.closed ? 'closed' : 'in this account'}{a.offBudget && ', outside the budget'}</p>
-          <div className="button-row">
+          <p className="big">{inr(isOwed ? -a.balance : a.balance)}</p>
+          <p className="figure-label">{isOwed ? 'owed' : a.closed ? 'closed' : 'in this account'}{!isPC && a.offBudget && ', outside the budget'}</p>
+          {!isPC && <div className="button-row">
             {a.closed
               ? <button type="button" className="button tonal" onClick={() => void change(`Opened ${a.name} again.`, () => engine.reopenAccount(a.id))}>Open again</button>
               : <button type="button" className="button tonal" onClick={() => setOpen('check')}><Icon name="check" />Check the balance</button>}
-          </div>
+          </div>}
         </section>
         {own.length ? <Ledger logs={own} accountId={a.id} onOpen={setEditing} /> : <p className="hint">Nothing logged here yet.</p>}
       </div>
       {open === 'check' && <ReconcileSheet account={a} onClose={() => setOpen(null)} />}
-      {open === 'edit' && <EditAccountSheet account={a} onClose={() => setOpen(null)} onGone={() => go('#/accounts', { replace: true })} />}
+      {open === 'edit' && <EditAccountSheet account={a} onCheck={() => setOpen('check')} onClose={() => setOpen(null)} onGone={() => go('#/accounts', { replace: true })} />}
       {editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} />}
-    </section>
+    </>
   );
 }

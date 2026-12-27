@@ -2,6 +2,7 @@ import { useImperativeHandle, useRef } from 'react';
 import type { ReactNode, Ref } from 'react';
 
 import type { Mark } from '../parser/types';
+import { useIsPC } from './device';
 
 export type SentenceHandle = { focus: () => void; isEmpty: () => boolean };
 
@@ -16,6 +17,7 @@ type Props = {
 
 /** A text box that shows, in the sentence itself, which words were understood. */
 export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref }: Props) {
+  const isPC = useIsPC();
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     focus: () => area.current?.focus(),
@@ -39,7 +41,7 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
         autoFocus={autoFocus}
         rows={1}
         aria-label="What did you spend?"
-        placeholder="Lunch 240, SBI card"
+        placeholder={isPC ? 'What did you spend? Lunch 240, SBI card' : 'Lunch 240, SBI card'}
         value={value}
         enterKeyHint="done"
         autoCapitalize="sentences"

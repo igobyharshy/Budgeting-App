@@ -4,10 +4,13 @@ import * as engine from '../engine';
 import type { Account } from '../engine';
 import { guessMeta } from '../engine/meta';
 import type { AccountType } from '../parser/types';
+import { useAutoSave } from './autosave';
+import { useIsPC } from './device';
 import { dateKey, inr, textToSigned } from './format';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Confirm, MoneyField, SelectField, TextField } from './parts';
+import { go } from './router';
 import { Sheet } from './Sheet';
 import { useStore } from './store';
 
@@ -94,7 +97,7 @@ export function ReconcileSheet({ account, onClose }: { account: Account; onClose
         <p className="sheet-text">{owes ? `Here you owe ${inr(-account.balance)}.` : `Here it says ${inr(account.balance)}.`} What does {account.type === 'cash' ? 'your wallet' : 'your bank'} say?</p>
         <MoneyField label={owes ? 'You owe' : 'Real balance'} value={text} onChange={e => setText(e.target.value)} autoFocus error={amount === null ? 'Enter an amount.' : null} />
         <p className="sheet-text" role="status">
-          {difference === null ? '' : difference === 0 ? 'They match.' : `${inr(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'} than here. Look for a missed entry first. Saving adds one adjustment${account.offBudget ? '.' : ` and ${difference > 0 ? 'adds it to' : 'takes it from'} Ready to assign.`}`}
+          {difference === null ? '' : difference === 0 ? 'They match.' : `${inr(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'} than here. Look for a missed entry first. Adjusting adds one entry${account.offBudget ? '.' : ` and ${difference > 0 ? 'adds it to' : 'takes it from'} Ready to assign.`}`}
         </p>
         <div className="sheet-actions">
           <span />
@@ -106,8 +109,9 @@ export function ReconcileSheet({ account, onClose }: { account: Account; onClose
 }
 
 /** Name, nicknames and closing. */
-export function EditAccountSheet({ account, onClose, onGone }: { account: Account; onClose: () => void; onGone: () => void }) {
-  const { accounts, bills, change, logs, run } = useStore();
+export function EditAccountSheet({ account, onClose, onGone, onCheck }: { account: Account; onClose: () => void; onGone: () => void; onCheck: () => void }) {
+  const { accounts, bills, change, logs, notify } = useStore();
+  const isPC = useIsPC();
   const [name, setName] = useState(account.name);
   const [aliases, setAliases] = useState(account.aliases);
   const [phrase, setPhrase] = useState('');
@@ -122,6 +126,29 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
     setPhrase('');
   };
 
+  const words = phrase.trim() ? [...new Set([...aliases, phrase.trim().toLowerCase()])] : aliases;
+  const { drop } = useAutoSave({
+    value: { name: name.trim(), words },
+    problem: !name.trim() ? 'It needs a name.' : isTaken ? 'You already have one with this name.' : null,
+    onProblem: why => notify({ text: `${account.name} stays as it was. ${why}` }),
+    save: (next, old) => {
+      const taken = accounts.filter(a => a.id !== account.id && a.aliases.some(x => next.words.includes(x)));
+      void change(
+        `Changed ${next.name}.`,
+        async () => {
+          for (const other of taken) await engine.setAliases(other, other.aliases.filter(x => !next.words.includes(x)));
+          await engine.setAliases(account, next.words);
+          if (next.name !== old.name) await engine.renameAccount(account.id, next.name);
+        },
+        async () => {
+          for (const other of taken) await engine.setAliases(other, other.aliases);
+          await engine.setAliases(account, old.words);
+          if (next.name !== old.name) await engine.renameAccount(account.id, old.name);
+        },
+      );
+    },
+  });
+
   if (isClosing) {
     const isBlocked = (!isEmpty && account.balance !== 0) || usedBy.length > 0;
     if (isBlocked) {
@@ -129,10 +156,15 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
         <Sheet title="Not yet" onClose={() => setIsClosing(false)}>
           <p className="sheet-text">
             {!isEmpty && account.balance !== 0
-              ? `${account.name} still has ${inr(account.balance)}. ${account.balance > 0 ? 'Move it to another account' : 'Pay it off'}, or check the balance and set it to zero.`
+              ? `${account.balance > 0 ? `${account.name} still has ${inr(account.balance)}. Move it to another account` : `You still owe ${inr(-account.balance)} on ${account.name}. Pay it off`}, or check the balance and set it to zero.`
               : `${usedBy.map(b => b.name).join(' and ')} ${usedBy.length > 1 ? 'use' : 'uses'} this account. Change that first.`}
           </p>
-          <div className="sheet-actions"><span /><button type="button" className="button filled" onClick={() => setIsClosing(false)}>OK</button></div>
+          <div className="sheet-actions">
+            <span />
+            {!isEmpty && account.balance !== 0
+              ? <button type="button" className="button filled" onClick={onCheck}>Check the balance</button>
+              : <button type="button" className="button filled" onClick={() => { onClose(); go('#/bills'); }}>Open bills</button>}
+          </div>
         </Sheet>
       );
     }
@@ -141,7 +173,7 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
         title={`${isEmpty ? 'Delete' : 'Close'} ${account.name}?`}
         action={isEmpty ? 'Delete' : 'Close account'}
         onClose={() => setIsClosing(false)}
-        onConfirm={() => { onClose(); onGone(); void change(`${isEmpty ? 'Deleted' : 'Closed'} ${account.name}.`, () => (isEmpty ? engine.deleteAccount(account.id) : engine.closeAccount(account.id)), isEmpty ? undefined : () => engine.reopenAccount(account.id)); }}
+        onConfirm={() => { drop(); onClose(); onGone(); void change(`${isEmpty ? 'Deleted' : 'Closed'} ${account.name}.`, () => (isEmpty ? engine.deleteAccount(account.id) : engine.closeAccount(account.id)), isEmpty ? undefined : () => engine.reopenAccount(account.id)); }}
       >
         <p>{isEmpty ? `Nothing was logged here, so it goes away completely${account.balance !== 0 && !account.offBudget ? `, and ${inr(Math.abs(account.balance))} ${account.balance > 0 ? 'leaves' : 'returns to'} Ready to assign` : ''}.` : 'Its entries stay in your history. You can open it again later.'}</p>
       </Confirm>
@@ -152,17 +184,11 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
       <form
         onSubmit={e => {
           e.preventDefault();
-          if (!name.trim() || isTaken) return;
-          onClose();
-          const words = phrase.trim() ? [...new Set([...aliases, phrase.trim().toLowerCase()])] : aliases;
-          void run(async () => {
-            for (const other of accounts.filter(a => a.id !== account.id && a.aliases.some(x => words.includes(x)))) await engine.setAliases(other, other.aliases.filter(x => !words.includes(x)));
-            await engine.setAliases(account, words);
-            if (name.trim() !== account.name) await engine.renameAccount(account.id, name);
-          });
+          if (name.trim() && !isTaken) onClose();
         }}
       >
-        <TextField label="Name" value={name} onChange={e => setName(e.target.value)} error={isTaken ? 'You already have one with this name.' : null} />
+        {/* On a computer the name is changed where it stands. */}
+        {!isPC && <TextField label="Name" value={name} onChange={e => setName(e.target.value)} error={isTaken ? 'You already have one with this name.' : null} />}
         <fieldset className="nicknames">
           <legend>What you call it</legend>
           {aliases.map(a => (
@@ -174,10 +200,10 @@ export function EditAccountSheet({ account, onClose, onGone }: { account: Accoun
             <button type="button" className="icon-button" aria-label="Add nickname" onClick={add}><Icon name="add" /></button>
           </span>
         </fieldset>
-        <p className="field-note">Use any of these when you log, and it knows which account you mean.</p>
+        <p className="field-note nickname-note">Use any of these when you log, and it knows which account you mean.</p>
         <div className="sheet-actions">
           <button type="button" className="button text danger" onClick={() => setIsClosing(true)}>{isEmpty ? 'Delete' : 'Close account'}</button>
-          <button type="submit" className="button filled" aria-disabled={!name.trim() || isTaken}>Save</button>
+          <button type="submit" hidden />
         </div>
       </form>
     </Sheet>

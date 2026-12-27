@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { allCategories } from '../budget/plan';
 import * as engine from '../engine';
 import type { Bill, BillDraft, Repeat } from '../engine';
+import { useAutoSave } from './autosave';
 import { dateKey, dueLabel, inr, paiseToText, textToPaise } from './format';
 import { Icon } from './Icon';
 import { CategoryOptions, Choice, Confirm, MoneyField, SelectField, SwitchRow, TextField } from './parts';
@@ -21,8 +22,15 @@ export const REPEATS: Record<Repeat, string> = {
 const nowTime = () => new Date().toTimeString().slice(0, 5);
 
 /** Adds a bill or regular income, or edits one. */
-export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void }) {
-  const { accounts, bills, groups, today, change, categoryById } = useStore();
+export const BillSheet = ({ bill, onClose }: { bill?: Bill; onClose: () => void }) => (
+  <Sheet title={bill ? `Edit ${bill.name}` : 'Add a bill'} onClose={onClose}>
+    <BillForm bill={bill} onClose={onClose} />
+  </Sheet>
+);
+
+/** `isPane` is the one beside the list on a computer, which keeps itself when a field is left. */
+export function BillForm({ bill, onClose, isPane }: { bill?: Bill; onClose: () => void; isPane?: boolean }) {
+  const { accounts, bills, groups, today, change, categoryById, notify } = useStore();
   const month = useMonth(today.slice(0, 7));
   const open = accounts.filter(a => !a.closed || a.id === bill?.accountId);
   const [name, setName] = useState(bill?.name ?? '');
@@ -48,16 +56,17 @@ export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void 
   const aside = setsAside ?? (followsBills || (target === null && !bill));
   const isReady = Boolean(name.trim() && !isTaken && amount && accountId && date);
 
-  const save = () => {
-    if (!isReady) return;
-    const draft: BillDraft = {
-      name: name.trim(), isIncome, amount: amount!, varies, repeat, date, accountId, auto,
-      category: wantsCategory && category ? category : null,
-    };
-    onClose();
-    void change(bill ? `Saved ${draft.name}.` : `Added ${draft.name}.`, async () => {
+  const draft: BillDraft = {
+    name: name.trim(), isIncome, amount: amount ?? 0, varies, repeat, date, accountId, auto,
+    category: wantsCategory && category ? category : null,
+  };
+  // An edit is made to the bill as it was last kept, not as it was when the form opened.
+  const kept = useRef(bill);
+  const save = (text: string, undo?: () => Promise<unknown>) =>
+    void change(text, async () => {
       const id = bill?.id ?? (await engine.addBill(draft));
-      if (bill) await engine.editBill(bill, draft);
+      if (kept.current) await engine.editBill(kept.current, draft);
+      if (kept.current) kept.current = { ...kept.current, ...draft, nextDate: draft.date };
       if (draft.category && target !== undefined) {
         const thisMonth = today.slice(0, 7);
         if (aside && !followsBills) await engine.setTarget(draft.category, { kind: 'bills', billIds: [id] }, thisMonth);
@@ -65,19 +74,41 @@ export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void 
         await engine.refreshBillTargets();
       }
       if (auto) await engine.runDueBills();
-    });
-  };
+    }, undo);
+  const { flush, drop } = useAutoSave({
+    value: { draft, setsAside },
+    problem: !name.trim() ? 'It needs a name.' : isTaken ? 'You already have one with this name.' : !amount ? 'It needs an amount above zero.' : null,
+    onProblem: why => bill && notify({ text: `${bill.name} stays as it was. ${why}` }),
+    save: (next, old) => {
+      if (!bill) return;
+      const before = { ...bill, ...old.draft, nextDate: old.draft.date };
+      // What a target was is not known here, and a payment that logged itself is real.
+      const canUndo = next.setsAside === old.setsAside && !next.draft.auto;
+      save(`Changed ${next.draft.name}.`, canUndo ? async () => {
+        await engine.editBill({ ...before, ...next.draft, nextDate: next.draft.date }, old.draft);
+        await engine.refreshBillTargets();
+        kept.current = before;
+      } : undefined);
+    },
+  });
 
-  if (isRemoving && bill) {
-    return (
-      <Confirm title={`Delete ${bill.name}?`} action="Delete" onClose={() => setIsRemoving(false)} onConfirm={() => { onClose(); void change(`Deleted ${bill.name}.`, () => engine.removeBill(bill.id)); }}>
+  const confirm = isRemoving && bill && (
+      <Confirm title={`Delete ${bill.name}?`} action="Delete" onClose={() => setIsRemoving(false)} onConfirm={() => { drop(); onClose(); void change(`Deleted ${bill.name}.`, () => engine.removeBill(bill.id)); }}>
         <p>What you already logged for it stays.</p>
       </Confirm>
-    );
-  }
+  );
   return (
-    <Sheet title={bill ? `Edit ${bill.name}` : 'Add a bill'} onClose={onClose}>
-      <form onSubmit={e => { e.preventDefault(); save(); }}>
+    <>
+      <form
+        onBlur={isPane ? flush : undefined}
+        onSubmit={e => {
+          e.preventDefault();
+          if (isPane) return flush();
+          if (!isReady) return;
+          onClose();
+          if (!bill) save(`Added ${draft.name}.`);
+        }}
+      >
         <Choice label="Kind" value={kind} options={[{ value: 'bill', label: 'I pay' }, { value: 'income', label: 'I get paid' }]} onChange={setKind} />
         <TextField label="Name" value={name} onChange={e => setName(e.target.value)} autoFocus={!bill} autoCapitalize="sentences" placeholder={isIncome ? 'Salary' : 'Electricity'} error={isTaken ? 'You already have one with this name.' : null} />
         <MoneyField label={varies ? 'Usual amount' : 'Amount'} value={amountText} onChange={e => setAmountText(e.target.value)} error={amountText && !amount ? 'Enter an amount above zero.' : null} />
@@ -112,15 +143,22 @@ export function BillSheet({ bill, onClose }: { bill?: Bill; onClose: () => void 
         {!varies && <SwitchRow label="Log it by itself" detail="On the day, without asking. Good for payments that leave your account on their own." checked={auto} onChange={setAuto} />}
         <div className="sheet-actions">
           {bill ? <button type="button" className="button text danger" onClick={() => setIsRemoving(true)}><Icon name="remove" />Delete</button> : <span />}
-          <button type="submit" className="button filled" aria-disabled={!isReady}>{bill ? 'Save' : 'Add'}</button>
+          {bill ? <button type="submit" hidden /> : <button type="submit" className="button filled" aria-disabled={!isReady}>{isIncome ? 'Add income' : 'Add bill'}</button>}
         </div>
       </form>
-    </Sheet>
+      {confirm}
+    </>
   );
 }
 
 /** Logs a payment for a bill, or skips it this time. */
-export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () => void; onEdit?: () => void }) {
+export const PaySheet = ({ bill, onClose, onEdit }: { bill: Bill; onClose: () => void; onEdit?: () => void }) => (
+  <Sheet title={bill.name} onClose={onClose}>
+    <PayForm bill={bill} onClose={onClose} onEdit={onEdit} />
+  </Sheet>
+);
+
+export function PayForm({ bill, onClose, onEdit }: { bill: Bill; onClose: () => void; onEdit?: () => void }) {
   const { accounts, today, change, run, notify } = useStore();
   const [amountText, setAmountText] = useState(paiseToText(bill.amount));
   const [accountId, setAccountId] = useState(bill.accountId);
@@ -130,7 +168,6 @@ export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () =>
   const word = bill.isIncome ? 'received' : 'paid';
 
   return (
-    <Sheet title={bill.name} onClose={onClose}>
       <form
         onSubmit={e => {
           e.preventDefault();
@@ -157,6 +194,5 @@ export function PaySheet({ bill, onClose, onEdit }: { bill: Bill; onClose: () =>
           <button type="submit" className="button filled" aria-disabled={!amount}>{bill.isIncome ? 'Log as received' : 'Log as paid'}</button>
         </div>
       </form>
-    </Sheet>
   );
 }

@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 
 import { spending } from '../budget/plan';
+import * as engine from '../engine';
 import type { Log } from '../engine/types';
+import { useIsPC } from './device';
 import { otherParty } from './draft';
 import { dayLabel, inr, timeLabel } from './format';
 import { CategoryIcon, Icon } from './Icon';
+import { useMenu } from './Menu';
 import { useStore } from './store';
 
 const PAGE = 100;
@@ -15,9 +18,11 @@ type Props = {
   fresh?: ReadonlySet<string>;
   /** Shows moves as in or out of this account. */
   accountId?: string;
+  /** The one that is open beside the list. */
+  chosenId?: string;
 };
 
-export function Ledger({ logs, onOpen, fresh, accountId }: Props) {
+export function Ledger({ logs, onOpen, fresh, accountId, chosenId }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const days = useMemo(() => {
     const byDay = new Map<string, Log[]>();
@@ -36,8 +41,15 @@ export function Ledger({ logs, onOpen, fresh, accountId }: Props) {
   }, [logs, limit]);
   const shown = days.reduce((n, [, list]) => n + list.length, 0);
 
+  const isPC = useIsPC();
+
   return (
-    <div className="ledger">
+    <div className={accountId ? 'ledger rows ledger-account' : 'ledger rows'}>
+      {isPC && days.length > 0 && (
+        <p className="ledger-head" aria-hidden="true">
+          <span>Entry</span><span className="col-what">Category</span>{!accountId && <span className="col-account">Account</span>}<span className="col-time">Time</span><span className="col-amount">Amount</span>
+        </p>
+      )}
       {days.map(([day, list]) => {
         const spent = list.reduce((sum, log) => sum + spending(log), 0);
         return (
@@ -49,7 +61,7 @@ export function Ledger({ logs, onOpen, fresh, accountId }: Props) {
             <ul className="group">
               {list.map(log => (
                 <li key={log.id} className={fresh?.has(log.id) ? 'fresh' : undefined}>
-                  <Row log={log} accountId={accountId} onOpen={onOpen} />
+                  <Row log={log} accountId={accountId} onOpen={onOpen} isChosen={log.id === chosenId} />
                 </li>
               ))}
             </ul>
@@ -63,8 +75,13 @@ export function Ledger({ logs, onOpen, fresh, accountId }: Props) {
   );
 }
 
-function Row({ log, accountId, onOpen }: { log: Log; accountId?: string; onOpen: (log: Log) => void }) {
-  const { categoryById, accountById } = useStore();
+function Row({ log, accountId, onOpen, isChosen }: { log: Log; accountId?: string; onOpen: (log: Log) => void; isChosen: boolean }) {
+  const { categoryById, accountById, change } = useStore();
+  const isPC = useIsPC();
+  const { onContextMenu, menu } = useMenu(log.item || 'Transfer', () => [
+    { icon: 'edit', label: 'Edit', onClick: () => onOpen(log) },
+    { icon: 'remove', label: 'Delete', danger: true, onClick: () => void change(`Deleted ${log.item || 'entry'}.`, () => engine.removeLogs([log.id]), log.isAdjustment ? undefined : () => engine.saveLogs([log])) },
+  ]);
   const category = log.category ? categoryById.get(log.category) : undefined;
   const name = (id: string | null) => (id && accountById.get(id)?.name) || 'Closed account';
   const isIn = log.type === 'income' || log.type === 'refund' || (log.type === 'transfer' && accountId !== undefined && accountId === log.toAccountId);
@@ -75,25 +92,31 @@ function Row({ log, accountId, onOpen }: { log: Log; accountId?: string; onOpen:
     : log.type === 'income' ? 'Income'
     : category ? `${log.type === 'refund' ? 'Refund, ' : ''}${category.name}`
     : null;
-  const details = [log.time && timeLabel(log.time), !accountId && log.type !== 'transfer' && name(log.accountId)].filter(Boolean).join(', ');
+  const time = log.time && timeLabel(log.time);
+  // A transfer already names both.
+  const account = !accountId && log.type !== 'transfer' && name(log.accountId);
 
   return (
-    <button type="button" className="row" onClick={() => onOpen(log)}>
-      {category ? <CategoryIcon icon={category.icon} hue={category.hue} /> : (
-        <span className={log.needsCategory ? 'tile tile-m tile-ask' : 'tile tile-m tile-neutral'} aria-hidden="true">
-          <Icon name={log.needsCategory ? 'category' : log.type === 'transfer' ? 'move' : log.isAdjustment ? 'tune' : 'cash'} />
+    <>
+      <button type="button" className="row" data-row onClick={() => onOpen(log)} onContextMenu={isPC ? onContextMenu : undefined} aria-current={isChosen || undefined}>
+        {category ? <CategoryIcon icon={category.icon} hue={category.hue} /> : (
+          <span className={log.needsCategory ? 'tile tile-m tile-ask' : 'tile tile-m tile-neutral'} aria-hidden="true">
+            <Icon name={log.needsCategory ? 'category' : log.type === 'transfer' ? 'move' : log.isAdjustment ? 'tune' : 'cash'} />
+          </span>
+        )}
+        <span className="row-text">
+          <span className="row-item">{log.item || 'Transfer'}{otherParty(log) && <small> {otherParty(log)}</small>}</span>
+          <span className="row-detail">
+            {what && <span className={`col-what${log.needsCategory ? ' ask' : ''}${log.type === 'transfer' ? ' col-wide' : ''}`}>{what}</span>}
+            {isPC ? <>{account && <span className="col-account">{account}</span>}{time && <span className="col-time">{time}</span>}</>
+              : (time || account) && <span>{[time, account].filter(Boolean).join(', ')}</span>}
+          </span>
         </span>
-      )}
-      <span className="row-text">
-        <span className="row-item">{log.item || 'Transfer'}{otherParty(log) && <small> {otherParty(log)}</small>}</span>
-        <span className="row-detail">
-          {what && <span className={log.needsCategory ? 'ask' : undefined}>{what}</span>}
-          {details && <span>{details}</span>}
+        <span className={`row-amount ${log.type}${isIn ? ' in' : ''}`}>
+          {isIn ? '+' : log.isAdjustment ? '-' : ''}{inr(log.amount)}
         </span>
-      </span>
-      <span className={`row-amount ${log.type}${isIn ? ' in' : ''}`}>
-        {isIn ? '+' : log.isAdjustment ? '-' : ''}{inr(log.amount)}
-      </span>
-    </button>
+      </button>
+      {menu}
+    </>
   );
 }

@@ -23,7 +23,8 @@
     "@capacitor/core": "^8.7.2",
     "@capacitor/filesystem": "^8.1.7",
     "@capacitor/share": "^8.0.4",
-    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@fontsource-variable/roboto": "^6.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

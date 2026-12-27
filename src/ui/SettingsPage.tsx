@@ -1,18 +1,23 @@
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import licences from '../../public/licences.txt?raw';
 import { APP_NAME } from '../app.config';
 import * as engine from '../engine';
 import * as cloud from '../engine/cloud';
 import type { CloudState } from '../engine/cloud';
+import { useIsPC } from './device';
 import { dateKey } from './format';
+import { Icon } from './Icon';
 import { Choice, Confirm, ListRow, TopBar } from './parts';
 import { saveFile } from './platform';
 import { Sheet } from './Sheet';
 import { useCloud, useStore } from './store';
 import { PasswordSheet, problemText, SyncSheet } from './SyncSheet';
-import { savedTheme, setTheme } from './theme';
-import type { Theme } from './theme';
+import { ACCENTS, setLook, useLook } from './theme';
+import type { Accent, Style, Theme } from './theme';
+
+const ACCENT_NAMES = Object.fromEntries(ACCENTS.map(a => [a, a[0]!.toUpperCase() + a.slice(1)])) as Record<Accent, string>;
 
 type Open = 'sync' | 'password' | 'sign-out' | 'delete' | 'licences' | 'replaced' | null;
 
@@ -29,7 +34,7 @@ function syncText({ status, syncedAt }: CloudState): string {
     case 'replaced':
       return 'Another device put a different budget in your account.';
     case 'failed':
-      return 'Syncing failed. Tap to try again.';
+      return 'Syncing failed. Press to try again.';
     case 'off':
       return '';
   }
@@ -38,7 +43,6 @@ function syncText({ status, syncedAt }: CloudState): string {
 export function SettingsPage() {
   const { run, notify, refresh, change } = useStore();
   const state = useCloud();
-  const [theme, setChosen] = useState(savedTheme);
   const [open, setOpen] = useState<Open>(null);
   const [isRestoring, setIsRestoring] = useState<File | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -82,12 +86,39 @@ export function SettingsPage() {
     }
   };
 
+  const isPC = useIsPC();
+  const look = useLook();
+
   return (
-    <>
+    <main className="work-page settings-page">
       <TopBar title="Settings" up="#/" />
-      <main className="page settings">
-        <section className="list-section">
-          <h2>Sync</h2>
+      <div className="page settings">
+        <section className="list-section" aria-labelledby="set-look">
+          <h2 id="set-look">Appearance</h2>
+          <div className="settings-form">
+            {isPC && (
+              <Setting label="Style" detail={look.style === 'playful' ? 'Rounder, with big numbers and blocks of colour' : 'Quiet and compact'}>
+                <Choice<Style> label="Style" value={look.style} options={[{ value: 'standard', label: 'Standard' }, { value: 'playful', label: 'Playful' }]} onChange={style => setLook({ style })} />
+              </Setting>
+            )}
+            <Setting label="Theme">
+              <Choice<Theme> label="Theme" value={look.theme} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={theme => setLook({ theme })} />
+            </Setting>
+            <Setting label="Accent" detail={ACCENT_NAMES[look.accent]}>
+              <fieldset className="accents">
+                <legend className="sr-only">Accent</legend>
+                {ACCENTS.map(a => (
+                  <label key={a} title={ACCENT_NAMES[a]} data-accent-sample={a}>
+                    <input type="radio" name="accent" aria-label={ACCENT_NAMES[a]} checked={look.accent === a} onChange={() => setLook({ accent: a })} />
+                    <span>{look.accent === a && <Icon name="check" />}</span>
+                  </label>
+                ))}
+              </fieldset>
+            </Setting>
+          </div>
+        </section>
+        <section className="list-section" aria-labelledby="set-sync">
+          <h2 id="set-sync">Sync</h2>
           <ul className="group">
             {isOn ? (
               <>
@@ -101,23 +132,19 @@ export function SettingsPage() {
             )}
           </ul>
         </section>
-        <section className="list-section">
-          <h2>Look</h2>
-          <Choice<Theme> label="Theme" value={theme} options={[{ value: 'system', label: 'Device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={t => { setChosen(t); setTheme(t); }} />
-        </section>
-        <section className="list-section">
-          <h2>Your data</h2>
+        <section className="list-section" aria-labelledby="set-data">
+          <h2 id="set-data">Your data</h2>
           <ul className="group">
-            <li><ListRow icon="download" label="Save a backup" detail="A file you can keep, or open in Actual Budget" onClick={() => void backUp()} /></li>
+            <li><ListRow icon="download" label="Back up to a file" detail="Keep it, or open it in Actual Budget" onClick={() => void backUp()} /></li>
             <li><ListRow icon="upload" label="Open a backup" detail="From here, Actual or a YNAB export" onClick={() => picker.current?.click()} /></li>
           </ul>
           <input ref={picker} type="file" hidden aria-label="Backup file" accept=".zip,.json,.ynab4,application/zip,application/json" onChange={e => { setIsRestoring(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </section>
-        <section className="list-section">
-          <h2>About</h2>
+        <section className="list-section" aria-labelledby="set-about">
+          <h2 id="set-about">About</h2>
           <ul className="group"><li><ListRow icon="mark" label={`${APP_NAME} ${__APP_VERSION__}`} detail="Built on Actual Budget. Licences" onClick={() => setOpen('licences')} /></li></ul>
         </section>
-      </main>
+      </div>
 
       {open === 'sync' && <SyncSheet email={state.email} onClose={() => setOpen(null)} />}
       {open === 'password' && <PasswordSheet onClose={() => setOpen(null)} />}
@@ -132,7 +159,7 @@ export function SettingsPage() {
         </Confirm>
       )}
       {open === 'replaced' && (
-        <Sheet title="Which budget do you want?" onClose={() => setOpen(null)}>
+        <Sheet isQuestion icon="sync" title="Which budget do you want?" onClose={() => setOpen(null)}>
           <p className="sheet-text">Another device put a different budget in your account, so this one stopped syncing.</p>
           <div className="stack">
             <button type="button" className="button filled" onClick={() => { setOpen(null); void change('This device now uses your account’s budget.', cloud.useAccountBudget); }}>Use the one in my account</button>
@@ -141,7 +168,7 @@ export function SettingsPage() {
         </Sheet>
       )}
       {open === 'licences' && (
-        <Sheet title="Licences" onClose={() => setOpen(null)}>
+        <Sheet isQuestion icon="bill" width="l" title="Licences" onClose={() => setOpen(null)}>
           <div className="sheet-text licences">
             <p>{APP_NAME} is built on Actual, by James Long and the Actual contributors. They did not make or endorse this app.</p>
             <pre>{licences}</pre>
@@ -153,6 +180,11 @@ export function SettingsPage() {
           <p>{isRestoring.name} takes the place of the budget you see now{isOn ? ', here and on your other devices' : ''}. You can undo it right after.</p>
         </Confirm>
       )}
-    </>
+    </main>
   );
 }
+
+/** A label, then its control right beside it on a computer and under it on a phone. */
+const Setting = ({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) => (
+  <div className="setting"><p className="setting-label">{label}{detail && <small>{detail}</small>}</p>{children}</div>
+);

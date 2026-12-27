@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { addMonths, ageOfMoney, lastMonths, netWorth, spentByCategory, totalsByMonth } from '../budget/plan';
 import * as engine from '../engine';
 import { Columns, Line } from './charts';
+import { useIsPC } from './device';
 import { inr, monthLabel } from './format';
 import { CategoryIcon, Icon } from './Icon';
-import { Empty, SettingsButton, TopBar } from './parts';
+import { Empty, MonthSwitch, TopBar } from './parts';
 import { go, href, link } from './router';
 import { useStore } from './store';
 
@@ -45,10 +46,15 @@ export function InsightsPage({ month: asked }: { month: string }) {
   };
   const difference = total - totalBefore;
 
+  const isPC = useIsPC();
+  const monthSwitch = logs.length > 0 && (
+    <MonthSwitch label={monthLabel(month, today)} onPrevious={month <= started ? null : () => step(-1)} onNext={month >= thisMonth ? null : () => step(1)} onNow={month === thisMonth ? null : () => go('#/insights', { replace: true })} />
+  );
+
   return (
-    <>
-      <TopBar title="Insights"><SettingsButton /></TopBar>
-      <main className="page insights">
+    <main className="work-page insights-page">
+      <TopBar title="Insights" up="#/">{isPC && monthSwitch}</TopBar>
+      <div className="page insights">
         {logs.length === 0 ? (
           <Empty title="Your spending, once there is some">
             <p>Log a few things and this page shows where the money goes, month by month.</p>
@@ -56,30 +62,26 @@ export function InsightsPage({ month: asked }: { month: string }) {
           </Empty>
         ) : (
           <>
-            <section className="card spend-card">
-              <div className="month-switch">
-                <button type="button" className="icon-button" aria-label="Previous month" disabled={month <= started} onClick={() => step(-1)}><Icon name="previous" /></button>
-                <h2>{monthLabel(month, today)}</h2>
-                <button type="button" className="icon-button" aria-label="Next month" disabled={month >= thisMonth} onClick={() => step(1)}><Icon name="next" /></button>
-              </div>
+            <section className="card spend-card" aria-label="Spending by category">
+              {!isPC && monthSwitch}
               <p className="big">{inr(total)}</p>
               <p className="figure-label">
                 spent{totalBefore > 0 && month < thisMonth && difference !== 0 && `, ${inr(Math.abs(difference))} ${difference > 0 ? 'more' : 'less'} than ${monthLabel(addMonths(month, -1), today)}`}
               </p>
               {spent.length === 0 ? <p className="hint">Nothing spent in {monthLabel(month, today)}.</p> : (
-                <ul className="spend-list">
+                <ul className="spend-list rows">
                   {spent.map(s => {
                     const c = s.id ? categoryById.get(s.id) : undefined;
                     const inside = (
                       <>
                         {c ? <CategoryIcon icon={c.icon} hue={c.hue} size="s" /> : <span className="tile tile-s tile-ask" aria-hidden="true"><Icon name="category" /></span>}
                         <span className="spend-name">{c?.name ?? 'No category'}</span>
-                        <span className="spend-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, s.spent) / most * 100}%`, background: c ? `var(--category-${c.hue})` : 'var(--md-sys-color-outline)' }} /></span>
+                        <span className="spend-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, s.spent) / most * 100}%`, background: c ? `var(--category-${c.hue})` : 'var(--outline)' }} /></span>
                         <span className="spend-amount">{inr(s.spent)}</span>
                         <span className="spend-share">{s.spent > 0 && total > 0 ? `${Math.round(s.spent / total * 100)}%` : ''}</span>
                       </>
                     );
-                    return <li key={s.id ?? 'none'}>{c ? <a {...link(href('budget', month, c.id))}>{inside}</a> : <span>{inside}</span>}</li>;
+                    return <li key={s.id ?? 'none'}>{c ? <a data-row {...link(href('budget', month, c.id))}>{inside}</a> : <span>{inside}</span>}</li>;
                   })}
                 </ul>
               )}
@@ -89,7 +91,7 @@ export function InsightsPage({ month: asked }: { month: string }) {
                 <section className="card">
                   <h2>Income and spending</h2>
                   <Columns label={`Income and spending for ${months.length} months`} labels={labels} names={names}
-                    series={[{ name: 'Income', tone: 'in', values: totals.map(t => t.income) }, { name: 'Spent', tone: 'out', values: totals.map(t => t.spent) }]} />
+                    series={[{ name: 'Income', tone: 'in', values: totals.map(t => t.income) }, { name: 'Spent', tone: 'out', values: totals.map(t => t.spent), hasAverage: true }]} />
                 </section>
                 <section className="card">
                   <h2>Net worth</h2>
@@ -105,7 +107,7 @@ export function InsightsPage({ month: asked }: { month: string }) {
             )}
           </>
         )}
-      </main>
-    </>
+      </div>
+    </main>
   );
 }

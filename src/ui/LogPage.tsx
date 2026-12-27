@@ -2,17 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { APP_NAME } from '../app.config';
-import { inMonth, spending, visibleCategories } from '../budget/plan';
-import type { Bill, Log } from '../engine';
+import { inMonth, isIncome, spending, visibleCategories } from '../budget/plan';
+import type { Bill, BudgetMonth, Log } from '../engine';
 import { PaySheet } from './BillSheets';
-import { EditSheet } from './EditSheet';
+import { useIsPC } from './device';
+import { EditSheet, EntryEditor } from './EditSheet';
 import { daysUntil, dueLabel, inr, monthLabel } from './format';
-import { Icon } from './Icon';
+import { CategoryIcon, Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Ledger } from './Ledger';
-import { Empty, SettingsButton } from './parts';
+import { Empty, SettingsButton, TopBar } from './parts';
 import { QuickLog } from './QuickLog';
-import { go, href } from './router';
+import { go, href, link } from './router';
 import { useMonth, useStore } from './store';
 
 const EXAMPLES = ['Auto 80 cash', 'Lunch 240 with my SBI card', '2 coffees 180 each, HDFC credit card', 'Kal petrol 500 cash'];
@@ -20,16 +21,23 @@ const SHOWN_NEEDS = 3;
 
 type Need = { id: string; icon: IconName; tone: 'over' | 'ask' | 'plain'; text: string; action: string; onClick: () => void };
 
-export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; /** Messages, shown just above the box. */ children: ReactNode }) {
+export function LogPage({ entryId, onAddAccount, children }: { /** Opened from Find. */ entryId?: string; onAddAccount: () => void; /** Messages, shown just above the box. */ children: ReactNode }) {
   const { status, logs, bills, today, accounts, categoryById } = useStore();
+  const isPC = useIsPC();
   const month = useMonth(today.slice(0, 7));
   const [text, setText] = useState('');
-  const [editing, setEditing] = useState<Log | null>(null);
+  const [editing, setEditing] = useState<(Log & { openedAs?: string }) | null>(null);
   const [paying, setPaying] = useState<Bill | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState<string | null>(null);
   const [onlyUnsorted, setOnlyUnsorted] = useState(false);
   const [showsAllNeeds, setShowsAllNeeds] = useState(false);
+
+  useEffect(() => {
+    if (!entryId) return;
+    setEditing(logs.find(l => l.id === entryId) ?? null);
+    go('#/', { replace: true });
+  }, [entryId]);
 
   const page = useRef<HTMLElement>(null);
   // A new entry can land above or below what is on screen.
@@ -81,51 +89,63 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
   }, [logs, words.join(' '), isUnsortedView, accounts, categoryById]);
   const isFiltered = words.length > 0 || isUnsortedView;
 
+  const search = (
+    <label className="search">
+      <Icon name="search" />
+      <input
+        autoFocus={!isPC} type="search" aria-label="Search entries" placeholder={isPC ? 'Search entries' : 'Shop, category, account or amount'} title={isPC ? 'Search entries (/)' : undefined} data-key="/"
+        value={query ?? ''} onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Escape') { setQuery(isPC ? '' : null); e.currentTarget.blur(); } }}
+      />
+    </label>
+  );
+  const needsList = needs.length > 0 && logs.length > 0 && (
+    <section className="needs" aria-label="Needs attention">
+      {isPC && <h2>To do</h2>}
+      <ul className="group">
+        {needs.slice(0, showsAllNeeds ? undefined : SHOWN_NEEDS).map(n => (
+          <li key={n.id}>
+            <button type="button" className={`need need-${n.tone}`} onClick={n.onClick}>
+              <Icon name={n.icon} /><span>{n.text}</span><span className="need-action">{n.action}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {needs.length > SHOWN_NEEDS && !showsAllNeeds && (
+        <button type="button" className="button text" onClick={() => setShowsAllNeeds(true)}>Show {needs.length - SHOWN_NEEDS} more</button>
+      )}
+    </section>
+  );
+
   return (
     <div className="log-page" data-composing={text.trim() ? true : undefined}>
-      <header className="top-bar">
-        <h1 className="brand"><Icon name="mark" />{APP_NAME}</h1>
-        {logs.length > 0 && <p className="month-spent"><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today, 'short')}</p>}
-        <div className="top-bar-actions">
-          {logs.length > 0 && (
-            <button type="button" className="icon-button" aria-label="Search" aria-expanded={query !== null} onClick={() => setQuery(query === null ? '' : null)}>
-              <Icon name={query === null ? 'search' : 'close'} />
-            </button>
-          )}
-          <SettingsButton />
-        </div>
-      </header>
+      <TopBar title={isPC ? 'Log' : <span className="brand"><Icon name="mark" />{APP_NAME}</span>}>
+        {isPC ? search : (
+          <div className="top-bar-actions">
+            {logs.length > 0 && (
+              <button type="button" className="icon-button" aria-label="Search" aria-expanded={query !== null} onClick={() => setQuery(query === null ? '' : null)}>
+                <Icon name={query === null ? 'search' : 'close'} />
+              </button>
+            )}
+            <SettingsButton />
+          </div>
+        )}
+      </TopBar>
 
       <div className="dock">
         {status === 'ready' && (
-          <QuickLog text={text} onText={setText} onSaved={ids => setFresh(new Set(ids))} onAddAccount={onAddAccount} autoFocus={matchMedia('(hover: hover)').matches} />
+          <QuickLog text={text} onText={setText} onSaved={ids => setFresh(new Set(ids))} onAddAccount={onAddAccount} autoFocus={isPC} />
         )}
       </div>
 
       <main ref={page} className="page">
-        {query !== null && (
-          <label className="search">
-            <Icon name="search" />
-            <input autoFocus type="search" aria-label="Search entries" placeholder="Shop, category, account or amount" value={query} onChange={e => setQuery(e.target.value)} />
-          </label>
+        {!isPC && query !== null && search}
+        {!isPC && !isFiltered && logs.length > 0 && (
+          <a className="month-line" {...link('#/insights')}>
+            <span><strong>{inr(spent)}</strong> spent in {monthLabel(today.slice(0, 7), today)}</span><Icon name="next" />
+          </a>
         )}
-
-        {!isFiltered && needs.length > 0 && logs.length > 0 && (
-          <section className="needs" aria-label="Needs attention">
-            <ul className="group">
-              {needs.slice(0, showsAllNeeds ? undefined : SHOWN_NEEDS).map(n => (
-                <li key={n.id}>
-                  <button type="button" className={`need need-${n.tone}`} onClick={n.onClick}>
-                    <Icon name={n.icon} /><span>{n.text}</span><span className="need-action">{n.action}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {needs.length > SHOWN_NEEDS && !showsAllNeeds && (
-              <button type="button" className="button text" onClick={() => setShowsAllNeeds(true)}>Show {needs.length - SHOWN_NEEDS} more</button>
-            )}
-          </section>
-        )}
+        {!isPC && !isFiltered && needsList}
 
         {isUnsortedView && (
           <div className="filter-note">
@@ -136,7 +156,7 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
 
         {status === 'ready' && logs.length === 0 && (
           <Empty title="Say it the way you’d text a friend">
-            <p>Type it, dictate it with your keyboard’s mic, or paste a message from your bank. You check it before anything is saved.</p>
+            <p>Type it, dictate it with your keyboard’s mic, or paste a message from your bank. You check it before anything is logged.</p>
             <ul className="examples">
               {EXAMPLES.map(example => (
                 <li key={example}><button type="button" className="suggestion" onClick={() => setText(example)}>{example}</button></li>
@@ -145,12 +165,69 @@ export function LogPage({ onAddAccount, children }: { onAddAccount: () => void; 
           </Empty>
         )}
         {isFiltered && found.length === 0 && <p className="hint">Nothing matches “{query}”.</p>}
-        <Ledger logs={found} onOpen={setEditing} fresh={fresh} />
+        <Ledger logs={found} onOpen={setEditing} fresh={fresh} chosenId={editing?.id} />
       </main>
+      {isPC && (
+        <aside className="pane" aria-label={editing ? 'Edit entry' : 'This month'}>
+          {editing ? (
+            <>
+              <header className="pane-head">
+                <h2>{editing.isAdjustment ? 'Balance adjustment' : 'Edit entry'}</h2>
+                <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" data-key="Escape" onClick={() => setEditing(null)}><Icon name="close" /></button>
+              </header>
+              {/* The entry gets a new id when it changes, and the form must not start over then. */}
+              <div className="pane-body"><EntryEditor key={editing.openedAs ?? editing.id} log={editing} onClose={() => setEditing(null)} onSaved={id => setEditing(old => old && { ...old, openedAs: old.openedAs ?? old.id, id })} /></div>
+            </>
+          ) : <MonthPane month={month} spent={spent} needs={needsList} />}
+        </aside>
+      )}
       {children}
 
-      {editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} onSaved={id => setFresh(new Set([id]))} />}
+      {!isPC && editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} onSaved={id => setFresh(new Set([id]))} />}
       {paying && <PaySheet bill={paying} onClose={() => setPaying(null)} />}
     </div>
+  );
+}
+
+const SHOWN_CATEGORIES = 10;
+
+/** What a computer has room for next to the list: what to do, and what is left. */
+function MonthPane({ month, spent, needs }: { month: BudgetMonth | null; spent: number; needs: ReactNode }) {
+  const { today, logs } = useStore();
+  const thisMonth = today.slice(0, 7);
+  const income = logs.filter(inMonth(thisMonth)).filter(isIncome).reduce((sum, l) => sum + l.amount, 0);
+  const used = month ? visibleCategories(month).filter(c => c.budgeted !== 0 || c.spent !== 0 || c.balance !== 0) : [];
+  const isPlanned = (month?.budgeted ?? 0) > 0;
+  return (
+    <>
+      <header className="pane-head"><h2>{monthLabel(thisMonth, today)}</h2></header>
+      <div className="pane-body">
+        {needs}
+        <section className="month-facts" aria-label="This month">
+          <p className="big">{inr(spent)}</p>
+          <p className="figure-label">spent</p>
+          <dl className="facts">
+            <div><dt>Income</dt><dd>{inr(income)}</dd></div>
+            {month && isPlanned && <div><dt>Ready to assign</dt><dd className={month.toBudget < 0 ? 'over' : undefined}>{inr(month.toBudget)}</dd></div>}
+          </dl>
+        </section>
+        {used.length > 0 && (
+          <section className="left-list">
+            <h2><span>Category</span><span>{isPlanned ? 'Left' : 'Spent'}</span></h2>
+            <ul className="rows">
+              {used.slice(0, SHOWN_CATEGORIES).map(c => (
+                <li key={c.id}>
+                  <a data-row {...link(href('budget', thisMonth, c.id))}>
+                    <CategoryIcon icon={c.icon} hue={c.hue} size="s" /><span className="left-name">{c.name}</span>
+                    <span className={isPlanned && c.balance < 0 ? 'over' : undefined}>{inr(isPlanned ? c.balance : -c.spent)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {used.length > SHOWN_CATEGORIES && <a className="inline-link" {...link('#/budget')}>All {used.length} in Budget</a>}
+          </section>
+        )}
+      </div>
+    </>
   );
 }

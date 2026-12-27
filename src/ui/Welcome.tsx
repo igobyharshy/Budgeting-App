@@ -87,7 +87,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   return (
     <main className="welcome">
       <header>
-        <button type="button" className="icon-button" aria-label="Back" onClick={() => setStep(step - 1)}><Icon name="back" /></button>
+        <button type="button" className="icon-button" aria-label="Back" title="Back" onClick={() => setStep(step - 1)}><Icon name="back" /></button>
         <p>Step {step} of 2</p>
       </header>
       {step === 1 && (
@@ -119,7 +119,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
               <button type="button" className="button tonal" aria-disabled={!isGood(draft)} onClick={() => { if (isGood(draft)) { setAdded([...added, { ...draft, name: draft.name.trim() }]); setDraft({ name: '', type: 'bank', text: '' }); } }}><Icon name="add" />Add another</button>
             </fieldset>
           <div className="welcome-actions">
-            <button type="submit" className="button filled big-button" aria-disabled={cashAmount === null}>Next</button>
+            <button type="submit" className="button filled big-button" aria-disabled={cashAmount === null}>Choose categories</button>
           </div>
         </form>
       )}
@@ -140,7 +140,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           ))}
           <div className="welcome-actions">
             <button type="submit" className="button filled big-button" aria-disabled={isSaving || names.size === 0}>
-              {isSaving ? 'Setting up' : ready > 0 ? `Start with ${inr(ready)}` : 'Start'}
+              {isSaving ? 'Setting up your budget…' : ready > 0 ? `Start with ${inr(ready)}` : 'Start'}
             </button>
           </div>
         </form>

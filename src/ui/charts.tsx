@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { inr, shortInr } from './format';
 
-export type Series = { name: string; tone: 'in' | 'out'; values: number[] };
+export type Series = { name: string; tone: 'in' | 'out'; values: number[]; /** Draws the average as a dashed line. */ hasAverage?: boolean };
 
 const HEIGHT = 168;
 
@@ -70,7 +70,7 @@ function Plot({ label, labels, readout, axis, children }: {
           ))}
           {active !== null && <rect x={x(active) - band / 2} y={0} width={band} height={HEIGHT} className="chart-band" rx={8} />}
           {children(x, y, width, active)}
-          {labels.map((l, i) => <text key={l} x={x(i)} y={HEIGHT + 20} textAnchor="middle" className={i === (active ?? -1) ? 'on' : undefined}>{l}</text>)}
+          {labels.map((l, i) => <text key={l} x={x(i)} y={HEIGHT + 20} textAnchor="middle" className={i === (active ?? labels.length - 1) ? 'on' : undefined}>{l}</text>)}
         </svg>
       )}
     </div>
@@ -88,14 +88,27 @@ export function Columns({ label, labels, names, series }: { label: string; label
         label={label} labels={labels} axis={axis}
         readout={i => <><strong>{names[i]}</strong>{series.map(s => <Key key={s.name} tone={s.tone}>{s.name} <b>{inr(s.values[i]!)}</b></Key>)}</>}
       >
-        {(x, y, width) => {
+        {(x, y, width, active) => {
+          const averages = series.filter(s => s.hasAverage && s.values.length > 1).map(s => ({ tone: s.tone, value: s.values.reduce((t, v) => t + v, 0) / s.values.length }));
           const thick = Math.min(20, ((width - 44) / labels.length - 10) / series.length);
-          return series.map((s, si) => s.values.map((v, i) => {
-            const left = x(i) + (si - series.length / 2) * (thick + 2) + 1;
-            return <path key={`${s.name}${i}`} className={`mark-${s.tone}`} d={column(left, y(0), y(v), thick)} />;
-          }));
+          return (
+            <>
+              {series.map((s, si) => s.values.map((v, i) => {
+                const left = x(i) + (si - series.length / 2) * (thick + 2) + 1;
+                return <path key={`${s.name}${i}`} className={`mark-${s.tone}${active !== null && active !== i ? ' dim' : ''}`} d={column(left, y(0), y(v), thick)} />;
+              }))}
+              {averages.map(a => (
+                <g key={a.tone}>
+                  <line className={`average average-${a.tone}`} x1={44} x2={width} y1={y(a.value)} y2={y(a.value)} />
+                </g>
+              ))}
+            </>
+          );
         }}
       </Plot>
+      {series.filter(s => s.hasAverage && s.values.length > 1).map(s => (
+        <p key={s.name} className="average-note"><i className={`average-key average-${s.tone}`} />{s.name} {inr(Math.round(s.values.reduce((t, v) => t + v, 0) / s.values.length / 100) * 100)} a month on average</p>
+      ))}
       <Table names={names} series={series} />
     </>
   );

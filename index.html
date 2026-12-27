@@ -5,8 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Spendwell</title>
     <meta name="description" content="A budget you keep by saying what you spent." />
-    <meta name="theme-color" content="#f7faf4" />
+    <meta name="theme-color" content="#f8f2fa" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <script>
+      // The saved look and the right layout, before anything is drawn. See src/ui/theme.ts and src/ui/device.ts.
+      (() => {
+        const { dataset } = document.documentElement;
+        const theme = localStorage.getItem('theme');
+        if (theme === 'light' || theme === 'dark') dataset.theme = theme;
+        dataset.accent = localStorage.getItem('accent') || 'purple';
+        dataset.style = localStorage.getItem('style') || 'standard';
+        const isWide = matchMedia('(min-width: 861px) and (hover: hover) and (pointer: fine)').matches;
+        dataset.device = location.protocol === 'app:' || (isWide && !window.androidBridge) ? 'pc' : 'phone';
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

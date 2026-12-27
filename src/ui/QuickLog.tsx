@@ -8,6 +8,7 @@ import type { Bill, BudgetMonth, NewAccountInput } from '../engine';
 import { parseLog } from '../parser/parse';
 import { entryFromMessage, readBankMessage } from '../parser/sms';
 import type { AccountReading, Entry, NewAccount, ParsedLog } from '../parser/types';
+import { useIsPC } from './device';
 import { fieldsFromEntry, otherParty, problemsIn, takesCategory, toDraft } from './draft';
 import type { Fields } from './draft';
 import { AccountChips, EntryFields, WhenChips } from './EntryFields';
@@ -168,7 +169,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
       const sum = drafts.reduce((total, d) => total + d.amount, 0);
       const left = last && fields.length === 1 ? (last.left >= 0 ? ` ${inr(last.left)} left in ${last.name}.` : ` ${last.name} is ${inr(-last.left)} over.`) : '';
       notify({
-        text: `Saved ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(sum)}.${settled.length ? ` ${settled.map(b => b.name).join(' and ')} ${settled.length > 1 ? 'are' : 'is'} ${settled[0]!.isIncome ? 'in' : 'paid'}.` : ''}${left}${lesson}`,
+        text: `Logged ${drafts.length > 1 ? `${drafts.length} entries, ` : ''}${inr(sum)}.${settled.length ? ` ${settled.map(b => b.name).join(' and ')} ${settled.length > 1 ? 'are' : 'is'} ${settled[0]!.isIncome ? 'in' : 'paid'}.` : ''}${left}${lesson}`,
         undo: () => run(async () => {
           await engine.removeLogs(ids);
           for (const bill of settled) await engine.unskipBill(bill);
@@ -185,8 +186,10 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
 
   const many = fields.length > 1;
   const same = <K extends keyof Fields>(key: K) => fields.every(f => f[key] === fields[0]![key]);
-  const sharesAccount = many && same('accountId') && same('toAccountId') && same('type');
-  const sharesWhen = many && same('date') && same('time');
+  // A computer has room to show them on every line.
+  const isPC = useIsPC();
+  const sharesAccount = !isPC && many && same('accountId') && same('toAccountId') && same('type');
+  const sharesWhen = !isPC && many && same('date') && same('time');
   const total = fields.reduce((sum, f) => sum + (textToPaise(f.amountText) ?? 0), 0);
   const named = (name: string) => (many ? `${name}, all entries` : name);
 
@@ -200,7 +203,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
         <form
           ref={card}
           className="reading"
-          aria-label="Check before saving"
+          aria-label="Check before logging"
           onSubmit={e => {
             e.preventDefault();
             void save();
@@ -214,7 +217,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
                 onChange={patch => change(i, patch)}
                 label={many ? f.item || `entry ${i + 1}` : ''}
                 note={<Notes text={noteFor(entries[i]!, changes[i]?.accountId !== undefined)} after={leftAfter(fields, i, month, x => takesCategory(x, accounts))} bill={paid[i] ?? null} onNotBill={() => change(i, { billId: null })} />}
-                parts={{ account: !sharesAccount, when: !sharesWhen, type: !many }}
+                parts={{ account: !sharesAccount, when: !sharesWhen, type: isPC || !many }}
               />
             ))}
           </div>
@@ -247,8 +250,8 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
           <button ref={saveButton} type="submit" hidden={asksForAccount} className="button filled save" aria-disabled={problem !== null}>
             {problem === 'amount' ? 'Add the amount'
               : problem === 'item' ? 'Say what it was'
-              : many ? `Save ${fields.length} for ${inr(total)}`
-              : `Save ${inr(total)}`}
+              : many ? `Log ${fields.length} for ${inr(total)}`
+              : `Log ${inr(total)}`}{isPC && problem === null && <kbd>Enter</kbd>}
           </button>
         </form>
       )}

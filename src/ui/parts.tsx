@@ -1,29 +1,49 @@
-// Small Material 3 pieces that more than one screen uses.
-import { useId } from 'react';
+// Small pieces that more than one screen uses.
+import { useId, useState } from 'react';
 import type { InputHTMLAttributes, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { Category, Group } from '../engine/types';
+import { useIsPC } from './device';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Sheet } from './Sheet';
 import { goUp, link } from './router';
 
-/** A top app bar. `up` is the page above, for pages that are inside another. */
-export function TopBar({ title, up, children }: { title: ReactNode; up?: string; children?: ReactNode }) {
+/**
+ * The bar at the top of a page: an app bar on a phone, and on a computer the
+ * window's title bar, with the page's name and its controls.
+ */
+export function TopBar({ title, up, children }: { title: ReactNode; /** The page above, on a phone. */ up?: string; children?: ReactNode }) {
+  const isPC = useIsPC();
   return (
     <header className="top-bar">
-      {up && <button type="button" className="icon-button" aria-label="Back" onClick={() => goUp(up)}><Icon name="back" /></button>}
+      {up && !isPC && <button type="button" className="icon-button" aria-label="Back" onClick={() => goUp(up)}><Icon name="back" /></button>}
       <h1>{title}</h1>
-      <div className="top-bar-actions">{children}</div>
+      {children}
     </header>
   );
 }
 
-export const SettingsButton = () => (
-  <a className="icon-button settings-button" aria-label="Settings" {...link('#/settings')}><Icon name="settings" /></a>
+/** The sidebar has it on a computer. */
+export const SettingsButton = () => useIsPC() ? null : (
+  <a className="icon-button" aria-label="Settings" {...link('#/settings')}><Icon name="settings" /></a>
 );
 
-type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string | null; hint?: string; prefix?: string };
+/** Previous, the month, next. The name keeps its width, so the arrows stay where they are. */
+export function MonthSwitch({ label, onPrevious, onNext, onNow }: { label: string; onPrevious: (() => void) | null; onNext: (() => void) | null; /** Back to this month, when it is another one. */ onNow: (() => void) | null }) {
+  const isPC = useIsPC();
+  return (
+    <div className="month-switch">
+      <button type="button" className="icon-button" aria-label="Previous month" title={isPC ? 'Previous month ([)' : undefined} disabled={!onPrevious} onClick={onPrevious ?? undefined} data-key="["><Icon name="previous" /></button>
+      <h2 aria-live="polite">{label}</h2>
+      <button type="button" className="icon-button" aria-label="Next month" title={isPC ? 'Next month (])' : undefined} disabled={!onNext} onClick={onNext ?? undefined} data-key="]"><Icon name="next" /></button>
+      {onNow && <button type="button" className="button text" onClick={onNow}>This month</button>}
+    </div>
+  );
+}
+
+type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string | null; hint?: ReactNode; prefix?: string };
 
 /** An outlined text field. */
 export function TextField({ label, error, hint, prefix, ...input }: FieldProps) {
@@ -45,16 +65,44 @@ export const MoneyField = (props: Omit<FieldProps, 'prefix'>) => (
   <TextField prefix="₹" inputMode="decimal" autoComplete="off" placeholder="0" {...props} />
 );
 
-export function SelectField({ label, value, onChange, children, hint }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode; hint?: string }) {
+export function SelectField({ label, name, value, onChange, children, hint }: { label: string; /** Read out in place of a short label. */ name?: string; value: string; onChange: (value: string) => void; children: ReactNode; hint?: string }) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className="field-box">
-        <select id={id} value={value} onChange={e => onChange(e.target.value)}>{children}</select>
+        <select id={id} aria-label={name} value={value} onChange={e => onChange(e.target.value)}>{children}</select>
       </div>
       {hint && <p className="field-note">{hint}</p>}
     </div>
+  );
+}
+
+/** A name that is changed where it stands. Empty or taken names go back to what they were. */
+export function NameField({ label, name, isTaken, onRename }: { label: string; name: string; isTaken: (name: string) => boolean; onRename: (name: string) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const next = (text ?? '').trim();
+  const isWrong = text !== null && (!next || isTaken(next));
+  return (
+    <input
+      className="name-field" aria-label={label} title={isWrong ? (next ? 'You already have one with this name' : 'It needs a name') : 'Rename'}
+      aria-invalid={isWrong || undefined} spellCheck={false} value={text ?? name}
+      onFocus={() => setText(name)}
+      onChange={e => setText(e.target.value)}
+      onBlur={() => {
+        if (text !== null && !isWrong && next !== name) onRename(next);
+        setText(null);
+      }}
+      onKeyDown={e => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          const field = e.currentTarget;
+          flushSync(() => setText(name));
+          field.blur();
+        }
+      }}
+    />
   );
 }
 
@@ -71,7 +119,7 @@ export function CategoryOptions({ groups, except }: { groups: Group[]; except?: 
     ));
 }
 
-/** A connected button group: one choice out of a few. */
+/** A segmented button: one choice out of a few. */
 export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
   const name = useId();
   return (
@@ -80,7 +128,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
       {options.map(o => (
         <label key={o.value}>
           <input type="radio" name={name} checked={o.value === value} onChange={() => onChange(o.value)} />
-          <span>{o.value === value && <Icon name="check" />}{o.label}</span>
+          <span>{o.label}</span>
         </label>
       ))}
     </fieldset>
@@ -120,13 +168,13 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
 }
 
 /** Asks before something that cannot be taken back. */
-export function Confirm({ title, children, action, onConfirm, onClose }: { title: string; children: ReactNode; action: string; onConfirm: () => void; onClose: () => void }) {
+export function Confirm({ title, children, action, isReady = true, onConfirm, onClose }: { title: string; children: ReactNode; action: string; isReady?: boolean; onConfirm: () => void; onClose: () => void }) {
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} onClose={onClose} isQuestion>
       <div className="sheet-text">{children}</div>
       <div className="sheet-actions">
-        <button type="button" className="button text" onClick={onClose}>Cancel</button>
-        <button type="button" className="button filled-danger" onClick={onConfirm}>{action}</button>
+        <button type="button" className="button text" data-autofocus autoFocus onClick={onClose}>Cancel</button>
+        <button type="button" className="button filled-danger" aria-disabled={!isReady} onClick={() => isReady && onConfirm()}>{action}</button>
       </div>
     </Sheet>
   );
