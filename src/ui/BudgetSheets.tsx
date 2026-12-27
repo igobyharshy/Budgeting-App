@@ -87,15 +87,14 @@ export function AssignSheet({ month, onClose }: { month: BudgetMonth; onClose: (
                       <CategoryIcon icon={c.icon} hue={c.hue} size="s" />
                       <span className="list-text">
                         <span>{c.name}</span>
-                        {over < 0 ? <small className="over">{inr(-over)} over</small> : short > 0 && <small>Needs {inrRounded(short)} more</small>}
+                        {amount === null ? <small id={`wrong-${c.id}`} className="over">Not an amount</small> : over < 0 ? <small className="over">{inr(-over)} over</small> : short > 0 && <small>Needs {inrRounded(short)} more</small>}
                       </span>
                       <span className="money-box">
                         <span aria-hidden="true">₹</span>
                         <AmountInput
                           aria-label={`Assign to ${c.name}`} inputMode="decimal" autoComplete="off" enterKeyHint="next" placeholder="0"
-                          aria-invalid={amount === null || undefined}
+                          aria-invalid={amount === null || undefined} aria-describedby={amount === null ? `wrong-${c.id}` : undefined}
                           value={c.id in texts ? texts[c.id]! : c.budgeted ? paiseToText(c.budgeted) : ''}
-                          onFocus={e => e.currentTarget.select()}
                           onChange={e => { setUsed(null); setTexts({ ...texts, [c.id]: e.target.value }); }}
                           onKeyDown={e => {
                             if (e.key !== 'Enter') return;
@@ -116,7 +115,7 @@ export function AssignSheet({ month, onClose }: { month: BudgetMonth; onClose: (
           </section>
         ))}
         <div className="sheet-actions sheet-actions-stay">
-          <p className="hint">Kept as you type</p>
+          <p className={isWrong ? 'hint over' : 'hint'} role="status">{isWrong ? 'One amount can’t be used' : 'Kept when you close this'}</p>
           <button type="submit" className="button filled">Done</button>
         </div>
       </form>
@@ -130,7 +129,7 @@ export function HoldSheet({ month, onClose }: { month: BudgetMonth; onClose: () 
   const [text, setText] = useState(paiseToText(month.held || Math.max(0, available)));
   const amount = textToSigned(text);
   const next = monthLabel(addMonths(month.month, 1), addMonths(month.month, 1));
-  const error = amount === null || amount < 0 ? 'Enter an amount.' : amount > Math.max(available, 0) ? `You have ${inr(Math.max(available, 0))} to keep.` : null;
+  const error = amount === null && /\d{11}/.test(text) ? `You have ${inr(Math.max(available, 0))} to keep.` : amount === null || amount < 0 ? 'Enter an amount.' : amount > Math.max(available, 0) ? `You have ${inr(Math.max(available, 0))} to keep.` : null;
   return (
     <Sheet title={`Keep money for ${next}`} onClose={onClose}>
       <form

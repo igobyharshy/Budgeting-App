@@ -374,6 +374,8 @@ function readType(s: Sentence, accounts: AccountMention[], isCardBill: boolean):
   }
   if (s.has(REFUND_WORDS)) return 'refund';
   if (s.has(INCOME_WORDS) || /\b(got paid|gave me|sent me|paid me)\b/.test(text)) return 'income';
+  // "got 500 back from Ravi", "Ravi returned 500". Not "paid 500 but got 50 back", and not what the writer gives back.
+  if (!/\b(paid|spent|bought|but)\b/.test(text) && (/\bgot\b.*\bback from\b/.test(text) || /^(?!(i|we|returned|gave|paid)\b)\w+ (returned|gave back|paid back)\b/.test(text))) return 'income';
   return 'expense';
 }
 
@@ -387,6 +389,10 @@ export function parseLog(source: string, { now, accounts, habits }: ParseOptions
   const when = findWhen(tokens, now);
   const mentions = findAccounts(tokens, accounts);
   const type = readType(s, mentions, billAt !== -1);
+  // Says which way the money went, not what it was for.
+  tokens.forEach((t, i) => {
+    if ((t.lower === 'back' && ['from', 'to'].includes(s.lower(i + 1))) || (t.lower === 'returned' && (i === 0 || type === 'income'))) s.drop(i);
+  });
   const amounts = findAmounts(s);
   const approxAt = amounts.filter(a => APPROX_WORDS.has(s.lower(s.beforeMoney(a.at))));
   const groups = groupWords(s, amounts);

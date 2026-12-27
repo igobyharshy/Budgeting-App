@@ -1,12 +1,13 @@
 // The two charts Insights needs. Both read well without colour, and each has its numbers in a table too.
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { inr, shortInr } from './format';
 
 export type Series = { name: string; tone: 'in' | 'out'; values: number[]; /** Drawn as a dashed line. */ average?: number | null };
 
-const HEIGHT = 168;
+/** Wider charts are taller too, up to a point. */
+const heightFor = (width: number) => Math.round(Math.max(168, Math.min(300, width * 0.36)));
 
 /** Round steps for an axis that covers the values. */
 export function ticks(min: number, max: number, count = 3): number[] {
@@ -22,8 +23,10 @@ export function ticks(min: number, max: number, count = 3): number[] {
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
+  // Measured before the first paint, so nothing below it jumps.
+  useLayoutEffect(() => {
     if (!ref.current) return;
+    setWidth(ref.current.clientWidth);
     const watcher = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     watcher.observe(ref.current);
     return () => watcher.disconnect();
@@ -32,34 +35,37 @@ function useWidth() {
 }
 
 /** Pointing at, touching or arrowing to a month shows its numbers above the plot. */
-function Plot({ label, labels, readout, axis, children }: {
+function Plot({ label, labels, chosen, readout, axis, children }: {
+  /** The month the page is about. */ chosen: number;
   label: string; labels: string[]; readout: (index: number) => ReactNode; axis: number[];
-  children: (x: (i: number) => number, y: (v: number) => number, width: number, active: number | null) => ReactNode;
+  children: (x: (i: number) => number, y: (v: number) => number, width: number, active: number | null, resting: number) => ReactNode;
 }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState<number | null>(null);
+  const height = heightFor(width);
+  const resting = chosen < 0 ? labels.length - 1 : chosen;
   const lo = axis[0]!;
   const hi = axis.at(-1)!;
   const left = 44;
   const band = (width - left) / labels.length;
   const x = (i: number) => left + band * (i + 0.5);
-  const y = (v: number) => 8 + (HEIGHT - 8) * (1 - (v - lo) / (hi - lo));
+  const y = (v: number) => 8 + (height - 8) * (1 - (v - lo) / (hi - lo));
   const at = (e: React.PointerEvent) => {
     const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - left) / band);
     setActive(Math.max(0, Math.min(labels.length - 1, i)));
   };
   return (
     <div ref={ref} className="chart">
-      <div className="chart-readout" aria-live="polite">{readout(active ?? labels.length - 1)}</div>
+      <div className="chart-readout" aria-live="polite">{readout(active ?? resting)}</div>
       {width > 0 && (
         <svg
-          width={width} height={HEIGHT + 24} role="img" aria-label={label} tabIndex={0}
+          width={width} height={height + 24} role="img" aria-label={label} tabIndex={0}
           onPointerMove={at} onPointerDown={at} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}
           onKeyDown={e => {
             const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
             if (!by) return;
             e.preventDefault();
-            setActive(Math.max(0, Math.min(labels.length - 1, (active ?? labels.length - 1) + by)));
+            setActive(Math.max(0, Math.min(labels.length - 1, (active ?? resting) + by)));
           }}
         >
           {axis.map(t => (
@@ -68,9 +74,9 @@ function Plot({ label, labels, readout, axis, children }: {
               <text x={left - 8} y={y(t) + 4} textAnchor="end">{shortInr(t)}</text>
             </g>
           ))}
-          {active !== null && <rect x={x(active) - band / 2} y={0} width={band} height={HEIGHT} className="chart-band" rx={8} />}
-          {children(x, y, width, active)}
-          {labels.map((l, i) => <text key={l} x={x(i)} y={HEIGHT + 20} textAnchor="middle" className={i === (active ?? labels.length - 1) ? 'on' : undefined}>{l}</text>)}
+          {active !== null && <rect x={x(active) - band / 2} y={0} width={band} height={height} className="chart-band" rx={8} />}
+          {children(x, y, width, active, resting)}
+          {labels.map((l, i) => <text key={l} x={x(i)} y={height + 20} textAnchor="middle" className={i === (active ?? resting) ? 'on' : undefined}>{l}</text>)}
         </svg>
       )}
     </div>
@@ -79,13 +85,13 @@ function Plot({ label, labels, readout, axis, children }: {
 
 const Key = ({ tone, children }: { tone: string; children: ReactNode }) => <span className="key"><i className={`dot-${tone}`} />{children}</span>;
 
-export function Columns({ label, labels, names, series }: { label: string; labels: string[]; names: string[]; series: Series[] }) {
+export function Columns({ chosen, label, labels, names, series }: { label: string; labels: string[]; names: string[]; series: Series[]; chosen: number }) {
   const all = series.flatMap(s => s.values);
   const axis = ticks(Math.min(...all), Math.max(...all));
   return (
     <>
       <Plot
-        label={label} labels={labels} axis={axis}
+        label={label} labels={labels} chosen={chosen} axis={axis}
         readout={i => <><strong>{names[i]}</strong>{series.map(s => <Key key={s.name} tone={s.tone}>{s.name} <b>{inr(s.values[i]!)}</b></Key>)}</>}
       >
         {(x, y, width, active) => {
@@ -121,14 +127,14 @@ function column(x: number, base: number, end: number, width: number): string {
   return `M${x},${base}V${end + dir * r}Q${x},${end} ${x + r},${end}H${x + width - r}Q${x + width},${end} ${x + width},${end + dir * r}V${base}Z`;
 }
 
-export function Line({ label, labels, names, name, values }: { label: string; labels: string[]; names: string[]; name: string; values: number[] }) {
+export function Line({ chosen, label, labels, names, name, values }: { label: string; labels: string[]; names: string[]; name: string; values: number[]; chosen: number }) {
   const axis = ticks(Math.min(...values), Math.max(...values));
   return (
     <>
-      <Plot label={label} labels={labels} axis={axis} readout={i => <><strong>{names[i]}</strong><b>{inr(values[i]!)}</b></>}>
-        {(x, y, _, active) => {
+      <Plot label={label} labels={labels} chosen={chosen} axis={axis} readout={i => <><strong>{names[i]}</strong><b>{inr(values[i]!)}</b></>}>
+        {(x, y, _, active, resting) => {
           const points = values.map((v, i) => `${x(i)},${y(v)}`);
-          const i = active ?? values.length - 1;
+          const i = active ?? resting;
           return (
             <>
               <path className="area" d={`M${x(0)},${y(0)}L${points.join('L')}L${x(values.length - 1)},${y(0)}Z`} />

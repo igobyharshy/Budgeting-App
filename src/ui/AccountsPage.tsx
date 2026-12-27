@@ -110,7 +110,7 @@ function AccountPane({ account: a }: { account: Account }) {
             : (
               <>
                 <button type="button" className="button tonal" onClick={() => setOpen('check')}><Icon name="check" />Check the balance</button>
-                <button type="button" className="icon-button" aria-label="Edit account" title="Nicknames and closing" onClick={() => setOpen('edit')}><Icon name="edit" /></button>
+                <button type="button" className="icon-button" aria-label="Nicknames and closing" title="Nicknames and closing" onClick={() => setOpen('edit')}><Icon name="edit" /></button>
               </>
             )}
         </header>

@@ -1,6 +1,6 @@
 // Small pieces that more than one screen uses.
 import { useId, useState } from 'react';
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import type { Category, Group } from '../engine/types';
@@ -71,15 +71,34 @@ export function TextField({ label, error, hint, prefix, ...input }: FieldProps) 
   );
 }
 
+/** What is typed replaces the amount. Waits for the click to have placed the cursor. */
+export function selectAll(input: HTMLInputElement) {
+  const digits = () => input.value.replace(/\D/g, '');
+  const before = digits();
+  // Fast typing can be there first, and must not be typed over.
+  requestAnimationFrame(() => {
+    if (document.activeElement === input && digits() === before) input.select();
+  });
+}
+
 /** Shows an amount with its commas while it is not being typed. */
 export function useGrouped(value: string) {
   const [isTyping, setIsTyping] = useState(false);
-  return { shown: isTyping ? value : groupDigits(value), typing: { onFocus: () => setIsTyping(true), onBlur: () => setIsTyping(false) } };
+  return {
+    shown: isTyping ? value : groupDigits(value),
+    typing: {
+      onFocus: (e: FocusEvent<HTMLInputElement>) => {
+        setIsTyping(true);
+        selectAll(e.currentTarget);
+      },
+      onBlur: () => setIsTyping(false),
+    },
+  };
 }
 
 export function AmountInput({ value, onFocus, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onBlur'> & { value: string }) {
   const { shown, typing } = useGrouped(value);
-  return <input inputMode="decimal" autoComplete="off" value={shown} {...props} onBlur={typing.onBlur} onFocus={e => { typing.onFocus(); onFocus?.(e); }} />;
+  return <input inputMode="decimal" autoComplete="off" value={shown} {...props} onBlur={typing.onBlur} onFocus={e => { typing.onFocus(e); onFocus?.(e); }} />;
 }
 
 export function MoneyField({ value, ...props }: Omit<FieldProps, 'prefix' | 'value'> & { value: string }) {

@@ -33,7 +33,7 @@ export function dayLabel(key: string, now = new Date()): string {
   if (key === dateKey(now)) return 'Today';
   if (key === dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
   return date.toLocaleDateString('en-IN', {
-    weekday: 'short', day: 'numeric', month: 'short', ...(y === now.getFullYear() ? {} : { year: 'numeric' }),
+    day: 'numeric', month: 'short', ...(y === now.getFullYear() ? { weekday: 'short' } : { year: 'numeric' }),
   });
 }
 

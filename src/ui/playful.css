@@ -77,7 +77,7 @@
     content: ''; position: absolute; z-index: -1; width: 11rem; aspect-ratio: 1; right: -2.5rem; top: -3rem; background: color-mix(in srgb, currentColor 9%, transparent);
     mask: url('./scallop.svg') center / contain no-repeat; animation: drift 80s linear infinite;
   }
-  .big, .ready-amount, .hero-amount { font-stretch: 78%; letter-spacing: -0.02em; }
+  .big, .ready-amount, .hero-amount { font-stretch: 78%; letter-spacing: 0; }
   .figure-label, .ready-label, .hero-label { font: 600 0.8125rem/1.125rem var(--display); }
   .month-facts .facts { margin-top: 0.75rem; }
   .facts dd, .month-facts dd { font: 700 0.875rem/1.25rem var(--display); }
@@ -87,8 +87,8 @@
   .figure:has(.over) .bar { background: color-mix(in srgb, currentColor 16%, transparent); }
 
   .ready { align-items: center; margin: 0 -0.5rem 0.375rem; padding: 1rem 1.25rem; border-radius: var(--inner-corner); }
-  .ready-actions { margin: 0; }
-  .ready-actions .text { background: color-mix(in srgb, currentColor 12%, transparent); padding-inline: 1rem; }
+  .ready-actions { margin: 0 !important; }
+  .ready .ready-actions .text { background: var(--sheet); color: var(--ink) !important; padding-inline: 1rem; }
   .ready-amount { font-size: 4.5rem; }
   .hero { margin: 0 -0.5rem 0.5rem; padding: 1rem 1.25rem; border-radius: var(--inner-corner); }
   .hero-amount { margin-block: 0.125rem; }
@@ -99,7 +99,7 @@
   .left-list a, .spend-list li > * { min-height: 2.125rem; }
   .row-item, .budget-name, .left-name, .spend-name, .list-text > span { font: 600 0.875rem/1.25rem var(--display); }
   .row-amount, .available, .left-list a > :last-child, .spend-amount { font: 700 0.875rem/1.25rem var(--display); }
-  .list-row[aria-current], .row[aria-current], .left-list a[aria-current], .budget-row[data-chosen], .option:has(:checked), .palette li[aria-selected='true'] { --over: color-mix(in srgb, var(--error), var(--ink) 45%); background: var(--primary-container); color: var(--on-primary-container); }
+  .list-row[aria-current], .row[aria-current], .left-list a[aria-current], .budget-row[data-chosen], .option:has(:checked), .palette li[aria-selected='true'] { --over: currentColor; background: var(--primary-container); color: var(--on-primary-container); }
   .palette li[aria-selected='true'] small { color: inherit; }
   .ledger h2, .list-section h2, .budget-group h3 { font: 700 0.875rem/1.25rem var(--display); color: var(--ink); }
   .ledger h2 .day-total, .budget-group > header { font: 600 0.8125rem/1.25rem var(--display); }
@@ -108,9 +108,8 @@
   .col-assign input, .money-box { border-radius: 9999px; }
   .budget-row:hover .col-assign input:not(:focus), .sum-assign .money-box:not(:focus-within, :has([aria-invalid])) { box-shadow: none; background: var(--well); }
   .budget-row[data-chosen] .col-assign input:not(:focus) { background: var(--sheet); color: var(--ink); }
-  .calendar > * { width: 2.25rem; height: 2.25rem; font: 600 0.8125rem/1 var(--display); }
+  .calendar > * { width: min(2.25rem, 100%); height: 2.25rem; font: 600 0.8125rem/1 var(--display); }
   .calendar > .calendar-today { box-shadow: none; background: var(--primary); color: var(--on-primary); }
-  .calendar > .calendar-due { border-radius: 0.75rem; }
 
   /* ---- Log ---- */
   .log-page { gap: var(--gap); padding: 0 var(--gap) var(--gap) 0; background: none; }
@@ -143,6 +142,7 @@
 
   /* ---- Insights ---- */
   .insights:not(:has(.empty)) { gap: var(--gap); padding: 0 !important; background: none; border-radius: 0; }
+  .insights > .card:nth-child(4) { align-self: start; }
   .insights > .card { border: 0 !important; border-radius: var(--tile-corner); background: var(--sheet); }
   .insights > .card > h2 { font: 700 1.125rem/1.5rem var(--display); font-stretch: 90%; }
   .insights > .card:nth-child(4) { position: relative; isolation: isolate; overflow: hidden; background: var(--tertiary-container); color: var(--on-tertiary-container); }

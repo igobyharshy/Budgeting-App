@@ -53,6 +53,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const [names, setNames] = useState<ReadonlySet<string>>(STARTERS);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [showsGaps, setShowsGaps] = useState(false);
 
   const finish = (to = '#/') => {
     localStorage.setItem(DONE, '1');
@@ -66,7 +67,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const all = isGood(draft) ? [...added, draft] : added;
   const cashAmount = textToSigned(cash);
   const ready = all.filter(a => !engine.isTrackedOnly(a.type)).reduce((s, a) => s + balanceOf(a), cashAmount ?? 0);
-  const clash = draft.name.trim() && !isGood(draft) && textToSigned(draft.text) !== null ? 'You already have one with this name.' : null;
+  const clash = draft.name.trim() && !isGood(draft) && textToSigned(draft.text) !== null ? 'You already have one with this name.' : showsGaps && !draft.name.trim() && draft.text.trim() ? 'What is it called?' : null;
 
   const save = async () => {
     setIsSaving(true);
@@ -113,17 +114,25 @@ export function Welcome({ onDone }: { onDone: () => void }) {
         <p>Step {step} of 2</p>
       </header>
       {step === 1 && (
-        <form className="welcome-body" onSubmit={e => { e.preventDefault(); setStep(2); }}>
+        <form className="welcome-body" noValidate onSubmit={e => {
+          e.preventDefault();
+          // Something typed that can't be used is a mistake to fix, not one to leave out.
+          const isLeft = Boolean(draft.name.trim() || draft.text.trim()) && !isGood(draft);
+          if (cashAmount !== null && !isLeft) return setStep(2);
+          setShowsGaps(true);
+          const form = e.currentTarget;
+          requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid=true]')?.focus());
+        }}>
           <h1>What money do you have?</h1>
           <p>Rough numbers are fine. You can correct them any time.</p>
-          <MoneyField label="Cash in your wallet" value={cash} onChange={e => setCash(e.target.value)} error={cashAmount === null ? 'Enter an amount.' : null} />
+          <MoneyField label="Cash in your wallet" value={cash} autoFocus={isPC} onChange={e => setCash(e.target.value)} error={cashAmount === null ? 'Enter an amount.' : null} />
           {added.length > 0 && (
             <ul className="group">
               {added.map(a => (
                 <li key={a.name} className="list-row">
                   <span className={`tile tile-m account-tile account-${a.type}`}><Icon name={ACCOUNT_KINDS[a.type].icon} /></span>
                   <span className="list-text"><span>{a.name}</span></span>
-                  <span className="row-amount">{inr(balanceOf(a))}</span>
+                  <span className="row-amount">{isDebt(a.type) ? `${inr(Math.abs(balanceOf(a)))} owed` : inr(balanceOf(a))}</span>
                   <button type="button" className="icon-button" aria-label={`Remove ${a.name}`} onClick={() => setAdded(added.filter(x => x !== a))}><Icon name="close" /></button>
                 </li>
               ))}

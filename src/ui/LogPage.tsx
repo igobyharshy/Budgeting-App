@@ -6,7 +6,7 @@ import { inMonth, isIncome, spending, visibleCategories } from '../budget/plan';
 import type { Bill, BudgetMonth, Log } from '../engine';
 import { PaySheet } from './BillSheets';
 import { overspent } from './BudgetPage';
-import { MoveSheet } from './BudgetSheets';
+import { AssignSheet, MoveSheet } from './BudgetSheets';
 import { SortList } from './SortList';
 import { useIsPC } from './device';
 import { EditSheet, EntryEditor } from './EditSheet';
@@ -23,6 +23,9 @@ import { UpdateCard } from './Updates';
 const EXAMPLES = ['Auto 80 cash', 'Lunch 240 with my SBI card', '2 coffees 180 each, HDFC credit card', 'Kal petrol 500 cash'];
 const SHOWN_NEEDS = 3;
 
+/** In the address, for the entries that still need a category. */
+export const UNSORTED = 'unsorted';
+
 type Need = { id: string; icon: IconName; tone: 'over' | 'ask' | 'plain'; text: string; action: string; onClick: () => void };
 
 export function LogPage({ entryId, onAddAccount, children }: { /** Opened from Find. */ entryId?: string; onAddAccount: () => void; /** Messages, shown just above the box. */ children: ReactNode }) {
@@ -30,6 +33,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
   const isPC = useIsPC();
   const month = useMonth(today.slice(0, 7));
   const { draft: text, setDraft: setText } = useStore();
+  const [isAssigning, setIsAssigning] = useState(false);
   const [covering, setCovering] = useState<string | null>(null);
   const [editing, setEditing] = useState<(Log & { openedAs?: string }) | null>(null);
   const [paying, setPaying] = useState<Bill | null>(null);
@@ -40,7 +44,8 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
 
   useEffect(() => {
     if (!entryId) return;
-    setEditing(logs.find(l => l.id === entryId) ?? null);
+    if (entryId === UNSORTED) setOnlyUnsorted(true);
+    else setEditing(logs.find(l => l.id === entryId) ?? null);
     go('#/', { replace: true });
   }, [entryId]);
 
@@ -59,9 +64,8 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
   if (month) {
     const over = month.budgeted > 0 ? overspent(month) : [];
     if (over.length) {
-      const total = inr(over.reduce((sum, c) => sum - c.balance, 0));
       needs.push({
-        id: 'over', icon: 'warning', tone: 'over', text: over.length === 1 ? `${over[0]!.name} is ${total} over` : `${over.length} categories are ${total} over`,
+        id: 'over', icon: 'warning', tone: 'over', text: `${over[0]!.name} is ${inr(-over[0]!.balance)} over${over.length > 1 ? `, and ${over.length - 1} more` : ''}`,
         action: 'Cover', onClick: () => setCovering(over[0]!.id),
       });
     }
@@ -79,7 +83,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
       action: b.isIncome ? 'Received' : 'Paid', onClick: () => setPaying(b),
     });
   }
-  if (month && month.toBudget > 0) needs.push({ id: 'ready', icon: 'budget', tone: 'ask', text: `${inr(month.toBudget)} is ready to assign`, action: 'Assign', onClick: () => go('#/budget') });
+  if (month && month.toBudget > 0) needs.push({ id: 'ready', icon: 'budget', tone: 'ask', text: `${inr(month.toBudget)} is ready to assign`, action: 'Assign', onClick: () => (isPC ? go('#/budget') : setIsAssigning(true)) });
 
   // One more line takes no more room than the button that would hide it.
   const shownNeeds = needs.slice(0, showsAllNeeds || needs.length === SHOWN_NEEDS + 1 ? undefined : SHOWN_NEEDS);
@@ -202,6 +206,7 @@ export function LogPage({ entryId, onAddAccount, children }: { /** Opened from F
 
       {!isPC && editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} onSaved={id => setFresh(new Set([id]))} />}
       {covering && month && <MoveSheet month={month} coverId={covering} onClose={() => setCovering(null)} />}
+      {isAssigning && month && <AssignSheet month={month} onClose={() => setIsAssigning(false)} />}
       {paying && <PaySheet bill={paying} onClose={() => setPaying(null)} />}
     </div>
   );
@@ -226,7 +231,6 @@ function MonthPane({ month, spent, needs }: { month: BudgetMonth | null; spent: 
           <p className="figure-label">spent</p>
           <dl className="facts">
             <div><dt>Income</dt><dd>{inr(income)}</dd></div>
-            {isPlanned && <div><dt>Ready to assign</dt><dd className={month.toBudget < 0 ? 'over' : undefined}>{inr(month.toBudget)}</dd></div>}
           </dl>
         </section>
         {used.length > 0 && (

@@ -7,7 +7,7 @@ import * as engine from '../engine';
 import type { Bill, BudgetMonth, NewAccountInput } from '../engine';
 import { parseLog } from '../parser/parse';
 import { entryFromMessage, readBankMessage } from '../parser/sms';
-import type { AccountReading, Entry, NewAccount, ParsedLog } from '../parser/types';
+import type { AccountReading, Entry, EntryType, NewAccount, ParsedLog } from '../parser/types';
 import { useIsPC } from './device';
 import { fieldsFromEntry, otherParty, problemsIn, takesCategory, toDraft } from './draft';
 import type { Fields } from './draft';
@@ -16,6 +16,9 @@ import { dayLabel, dueLabel, inr, textToPaise } from './format';
 import { SentenceField } from './SentenceField';
 import type { SentenceHandle } from './SentenceField';
 import { useMonth, useStore } from './store';
+
+/** Money that comes in is worth saying on the button. */
+const KIND: Record<EntryType, string> = { expense: '', income: ' as received', refund: ' as a refund', transfer: ' as moved' };
 
 type Reading = ParsedLog & { isMessage: boolean };
 
@@ -251,7 +254,7 @@ export function QuickLog({ text, onText, onSaved, onAddAccount, autoFocus }: Pro
             {problem === 'amount' ? 'Add the amount'
               : problem === 'item' ? 'Say what it was'
               : many ? `Log ${fields.length} for ${inr(total)}`
-              : `Log ${inr(total)}`}{isPC && problem === null && <kbd>Enter</kbd>}
+              : `Log ${inr(total)}${KIND[fields[0]!.type]}`}{isPC && problem === null && <kbd>Enter</kbd>}
           </button></div>
         </form>
       )}

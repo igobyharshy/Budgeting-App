@@ -20,9 +20,11 @@ type Props = {
   accountId?: string;
   /** The one that is open beside the list. */
   chosenId?: string;
+  /** The page already says which category they are in. */
+  isOneCategory?: boolean;
 };
 
-export function Ledger({ logs, onOpen, fresh, accountId, chosenId }: Props) {
+export function Ledger({ logs, onOpen, fresh, accountId, chosenId, isOneCategory }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const days = useMemo(() => {
     const byDay = new Map<string, Log[]>();
@@ -61,7 +63,7 @@ export function Ledger({ logs, onOpen, fresh, accountId, chosenId }: Props) {
             <ul className="group">
               {list.map(log => (
                 <li key={log.id} className={fresh?.has(log.id) ? 'fresh' : undefined}>
-                  <Row log={log} accountId={accountId} onOpen={onOpen} isChosen={log.id === chosenId} />
+                  <Row log={log} accountId={accountId} onOpen={onOpen} isChosen={log.id === chosenId} isOneCategory={isOneCategory} />
                 </li>
               ))}
             </ul>
@@ -75,7 +77,7 @@ export function Ledger({ logs, onOpen, fresh, accountId, chosenId }: Props) {
   );
 }
 
-function Row({ log, accountId, onOpen, isChosen }: { log: Log; accountId?: string; onOpen: (log: Log) => void; isChosen: boolean }) {
+function Row({ log, accountId, onOpen, isChosen, isOneCategory }: { isOneCategory?: boolean; log: Log; accountId?: string; onOpen: (log: Log) => void; isChosen: boolean }) {
   const { categoryById, accountById, change } = useStore();
   const isPC = useIsPC();
   const { onContextMenu, menu } = useMenu(log.item || 'Transfer', () => [
@@ -90,6 +92,7 @@ function Row({ log, accountId, onOpen, isChosen }: { log: Log; accountId?: strin
     : log.needsCategory ? 'Needs a category'
     : log.type === 'transfer' ? (accountId ? (isIn ? `From ${name(log.accountId)}` : `To ${name(log.toAccountId)}`) : `${name(log.accountId)} to ${name(log.toAccountId)}`)
     : log.type === 'income' ? 'Income'
+    : category && isOneCategory ? (log.type === 'refund' ? 'Refund' : null)
     : category ? `${log.type === 'refund' ? 'Refund, ' : ''}${category.name}`
     : null;
   const time = log.time && timeLabel(log.time);

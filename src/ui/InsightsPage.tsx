@@ -8,6 +8,7 @@ import { inr, monthLabel } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import { Empty, MonthSwitch, TopBar } from './parts';
 import { go, href, link } from './router';
+import { UNSORTED } from './LogPage';
 import { useStore } from './store';
 
 const MONTHS = 6;
@@ -88,7 +89,7 @@ export function InsightsPage({ month: asked }: { month: string }) {
                         <span className="spend-share">{s.spent > 0 && total > 0 ? shareText(s.spent / total) : ''}</span>
                       </>
                     );
-                    return <li key={s.id ?? 'none'}>{c ? <a data-row {...link(href('budget', month, c.id))}>{inside}</a> : <span>{inside}</span>}</li>;
+                    return <li key={s.id ?? 'none'}>{c ? <a data-row {...link(href('budget', month, c.id))}>{inside}</a> : <a data-row {...link(href('log', UNSORTED))}>{inside}</a>}</li>;
                   })}
                 </ul>
               )}
@@ -97,12 +98,12 @@ export function InsightsPage({ month: asked }: { month: string }) {
               <>
                 <section className="card">
                   <h2>Income and spending</h2>
-                  <Columns label={`Income and spending for ${months.length} months`} labels={labels} names={names}
+                  <Columns chosen={months.indexOf(month)} label={`Income and spending for ${months.length} months`} labels={labels} names={names}
                     series={[{ name: 'Income', tone: 'in', values: totals.map(t => t.income) }, { name: 'Spent', tone: 'out', values: totals.map(t => t.spent), average: averageOf(totals.map(t => t.spent)) }]} />
                 </section>
                 <section className="card">
                   <h2>Net worth</h2>
-                  {months.length < 2 ? <><p className="big">{inr(worth.at(-1)?.total ?? 0)}</p><p className="figure-label">The chart starts with your second month.</p></> : <Line label={`Net worth at the end of ${months.length} months`} labels={labels} names={names} name="Net worth" values={worth.map(w => w.total)} />}
+                  {months.length < 2 ? <><p className="big">{inr(worth.at(-1)?.total ?? 0)}</p><p className="figure-label">The chart starts with your second month.</p></> : <Line chosen={months.indexOf(month)} label={`Net worth at the end of ${months.length} months`} labels={labels} names={names} name="Net worth" values={worth.map(w => w.total)} />}
                 </section>
                 <section className="card">
                   <h2>Age of money</h2>

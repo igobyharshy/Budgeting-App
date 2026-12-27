@@ -10,7 +10,7 @@ import { inr, inrRounded, monthLabel, paiseToText, textToSigned } from './format
 import { CategoryIcon, Icon } from './Icon';
 import { useMenu } from './Menu';
 import type { MenuItem } from './Menu';
-import { Bar, Empty, MonthSwitch, SettingsButton, TopBar } from './parts';
+import { Bar, Empty, MonthSwitch, SettingsButton, TopBar, selectAll } from './parts';
 import { go, href, link } from './router';
 import { useMonth, useStore } from './store';
 
@@ -180,28 +180,44 @@ function PlanPane({ month, onCover }: { month: BudgetMonth; onCover: (id: string
   );
 }
 
+/** Below zero with nothing assigned here: too much assigned the month before, debt from the start, or spending. */
+function useShortfall(month: BudgetMonth) {
+  const { today, logs } = useStore();
+  const last = useMonth(addMonths(month.month, -1));
+  const lastName = monthLabel(addMonths(month.month, -1), today);
+  if (last && last.toBudget < 0 && last.budgeted > 0) {
+    return { label: `Assigned too much in ${lastName}`, note: 'It carries over until some of it is taken back there.', action: `Open ${lastName}`, to: href('budget', last.month) };
+  }
+  const hasSpent = logs.some(l => spending(l) > 0);
+  return {
+    label: hasSpent ? 'Spent more than you had assigned' : 'You owe more than you have',
+    note: 'Add what is in your accounts, or log income, and it is covered.', action: 'Open accounts', to: '#/accounts',
+  };
+}
+
 function Ready({ month, onAssign, onHold, onFix }: { month: BudgetMonth; onAssign: () => void; onHold: () => void; onFix: () => void }) {
   const isPC = useIsPC();
   const isPast = month.month < useStore().today.slice(0, 7);
   const tone = month.toBudget > 0 ? 'some' : month.toBudget < 0 ? 'over' : 'none';
   // Someone who only logs has assigned nothing, so nothing was assigned too much.
   const isUncovered = tone === 'over' && month.budgeted === 0;
+  const shortfall = useShortfall(month);
   const nextMonth = monthLabel(addMonths(month.month, 1), addMonths(month.month, 1));
   return (
     <section className={`ready ready-${tone}`} aria-label="Ready to assign">
       <div className="ready-main">
-        <p className="ready-label">{isUncovered ? 'Spent more than you had assigned' : tone === 'over' ? 'Assigned more than you have' : tone === 'none' && month.budgeted > 0 ? 'Every rupee has a job' : 'Ready to assign'}</p>
+        <p className="ready-label">{isUncovered ? shortfall.label : tone === 'over' ? 'Assigned more than you have' : tone === 'none' && month.budgeted > 0 ? 'Every rupee has a job' : 'Ready to assign'}</p>
         <p className="ready-amount">{inr(Math.abs(month.toBudget))}</p>
-        {isUncovered && <p className="ready-note">Add what is in your accounts, or log income, and it is covered.</p>}
+        {isUncovered && <p className="ready-note">{shortfall.note}</p>}
         {!isUncovered && month.lastMonthOverspent < 0 && <p className="ready-note">After covering {inr(-month.lastMonthOverspent)} overspent last month.</p>}
         {month.held > 0 && (
           <p className="ready-note">{inr(month.held)} kept for {nextMonth}. <button type="button" className="inline-link" onClick={onHold}>Change</button></p>
         )}
       </div>
       <div className="ready-actions">
-        {tone === 'some' && !isPC && <button type="button" className="button filled" onClick={onAssign}>Assign</button>}
+        {tone === 'some' && !isPC && !isPast && <button type="button" className="button filled" onClick={onAssign}>Assign</button>}
         {tone === 'some' && !month.held && !isPast && <button type="button" className="button text" onClick={onHold}>Keep for {nextMonth}</button>}
-        {isUncovered && <button type="button" className="button filled-danger" onClick={() => go('#/accounts')}>Open accounts</button>}
+        {isUncovered && <button type="button" className="button filled-danger" onClick={() => go(shortfall.to)}>{shortfall.action}</button>}
         {tone === 'over' && !isUncovered && <button type="button" className="button filled-danger" onClick={onFix}>Take some back</button>}
       </div>
     </section>
@@ -239,6 +255,7 @@ function BudgetGroup({ group: g, month, chosenId, showsHidden }: { group: GroupM
     { icon: 'remove', label: 'Delete', danger: true, disabled: g.categories.length > 0, detail: g.categories.length ? 'Only when it is empty' : undefined, onClick: () => void change(`Deleted ${g.name}.`, () => engine.removeGroup(g.id)) },
   ];
   const { openMenu, onContextMenu, menu } = useMenu(`Options for ${g.name}`, items);
+  const left = categories.reduce((s, c) => s + c.balance, 0);
   const sum = (pick: (c: CategoryMonth) => number) => inr(categories.reduce((s, c) => s + pick(c), 0));
   return (
     <section className="budget-group" aria-label={g.name} data-hidden={g.hidden || undefined}>
@@ -254,7 +271,7 @@ function BudgetGroup({ group: g, month, chosenId, showsHidden }: { group: GroupM
             <span className="col">{sum(c => -c.spent)}</span>
           </>
         )}
-        <span className="col col-left">{sum(c => c.balance)}<span className="sr-only"> available</span></span>
+        <span className={left < 0 && month.budgeted > 0 ? 'col col-left over' : 'col col-left'}>{inr(left)}<span className="sr-only"> available</span></span>
       </header>
       <ul className="group">
         {categories.map(c => <BudgetRow key={c.id} category={c} month={month} isChosen={c.id === chosenId} />)}
@@ -276,25 +293,28 @@ export function toneOf(c: CategoryMonth): 'good' | 'short' | 'over' | 'plain' {
   return ({ overspent: 'over', short: 'short', funded: 'good', plain: 'plain' } as const)[standing(c)];
 }
 
-export function describe(c: CategoryMonth): string {
+export function describe(c: CategoryMonth, isPast = false): string {
   const had = c.balance - c.spent;
   if (c.balance < 0) return had > 0 ? `${inr(-c.spent)} spent of ${inr(had)}` : `${inr(-c.spent)} spent, nothing assigned`;
-  if (shortBy(c) > 0) return `Needs ${inrRounded(shortBy(c))} more`;
+  if (shortBy(c) > 0 && !isPast) return `Needs ${inrRounded(shortBy(c))} more`;
   if (c.spent < 0) return `${inr(-c.spent)} spent of ${inr(had)}`;
-  return c.needed !== null ? 'Funded' : had > 0 ? 'Nothing spent yet' : 'Nothing assigned';
+  return c.needed !== null && !shortBy(c) ? 'Funded' : had > 0 ? 'Nothing spent yet' : 'Nothing assigned';
 }
 
 function BudgetRow({ category: c, month, isChosen }: { category: CategoryMonth; month: BudgetMonth; isChosen: boolean }) {
   const had = c.balance - c.spent;
   // Red means a plan was broken. Before there is one, it is only spending.
   const isPlanned = month.budgeted > 0 || c.balance - c.spent !== 0;
-  const tone = isPlanned || c.balance >= 0 ? toneOf(c) : 'plain';
+  // A month that is over no longer needs anything.
+  const isPast = month.month < useStore().today.slice(0, 7);
+  const known = isPlanned || c.balance >= 0 ? toneOf(c) : 'plain';
+  const tone = isPast && known === 'short' ? 'plain' : known;
   const share = had > 0 ? -c.spent / had : c.spent < 0 ? 1 : 0;
   const isPC = useIsPC();
   const actions = useCategoryActions(c, month);
   const { onContextMenu, menu } = useMenu(c.name, actions.items);
   // The columns of a computer already say what was assigned and spent.
-  const text = isPC && tone !== 'short' ? null : describe(c);
+  const text = isPC && tone !== 'short' ? null : describe(c, isPast);
   const words = text && <small className={tone === 'over' ? 'over' : tone === 'short' ? 'short' : undefined}>{isPC && tone === 'short' ? <>Needs {inrRounded(shortBy(c))}<span className="more"> more</span></> : text}</small>;
   const left = <span className={`available available-${tone === 'over' ? 'over' : c.balance > 0 ? 'some' : 'none'}`}>{inr(c.balance)}<span className="sr-only"> available</span></span>;
   if (isPC) {
@@ -382,9 +402,8 @@ function InlineAssign({ category: c, month }: { category: CategoryMonth; month: 
       title={isWrong ? 'Type an amount, or a sum such as 500+120' : undefined}
       value={text ?? inr(c.budgeted)}
       onFocus={e => {
-        const input = e.currentTarget;
         if (!isWrong) setText(paiseToText(c.budgeted));
-        requestAnimationFrame(() => input.select());
+        selectAll(e.currentTarget);
       }}
       onChange={e => setText(e.target.value)}
       onBlur={commit}

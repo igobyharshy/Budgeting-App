@@ -130,10 +130,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
   const run = useCallback<Store['run']>(
     async work => {
       try {
-        const value = await work();
+        // One at a time: when two overlap, the engine can lose the second.
+        const mine = lastChange.current.then(work);
+        lastChange.current = mine.catch(() => undefined);
+        const value = await mine;
         await refresh();
         clearTimeout(syncSoon.current);
         syncSoon.current = setTimeout(() => void cloud.sync().then(hasNews => (hasNews ? refresh() : undefined)), SYNC_SOON_MS);
@@ -175,19 +179,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 }
 
 /** A month's budget. Shows the last known numbers while new ones load. */
-/** The month asked for last. Going from page to page then shows it at once. */
-let latestMonth: { version: number; data: BudgetMonth } | null = null;
+/** The months asked for since the last change. Going from page to page then shows them at once. */
+const seenMonths = { version: -1, months: new Map<string, BudgetMonth>() };
 
 export function useMonth(month: string): BudgetMonth | null {
   const { version, status } = useStore();
-  const [known, setKnown] = useState<BudgetMonth | null>(latestMonth?.version === version ? latestMonth.data : null);
+  const [known, setKnown] = useState<BudgetMonth | null>(seenMonths.version === version ? (seenMonths.months.get(month) ?? null) : null);
   useEffect(() => {
     if (status !== 'ready') return;
     let isCurrent = true;
     engine.getMonth(month).then(
       next => {
         if (!isCurrent) return;
-        latestMonth = { version, data: next };
+        if (seenMonths.version !== version) seenMonths.months.clear();
+        seenMonths.version = version;
+        seenMonths.months.set(month, next);
         setKnown(next);
       },
       error => console.error('month', error),

@@ -11,7 +11,7 @@ import { dueLabel, groupDigits, inr, inrRounded, monthLabel, paiseToText, textTo
 import { CategoryIcon, Icon } from './Icon';
 import { Ledger } from './Ledger';
 import { MoreButton } from './Menu';
-import { Bar, NameField, SwitchRow } from './parts';
+import { Bar, NameField, SwitchRow, selectAll } from './parts';
 import { go, goUp, href } from './router';
 import { useStore } from './store';
 
@@ -90,7 +90,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
           {carriedOver !== 0 && <p><span>From last month</span><span>{inr(carriedOver)}</span></p>}
           <div className="sum-assign">
             <label htmlFor="assigned">Assigned</label>
-            <span className="money-box">
+            <label className="money-box">
               <span aria-hidden="true">₹</span>
               <input
                 id="assigned"
@@ -99,16 +99,16 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
                 autoComplete="off"
                 aria-invalid={typed === null || undefined}
                 value={text ?? groupDigits(paiseToText(c.budgeted))}
-                onFocus={e => e.currentTarget.select()}
+                onFocus={e => selectAll(e.currentTarget)}
                 onChange={e => setText(e.target.value)}
                 onBlur={commit}
                 onKeyDown={e => {
                   if (e.key === 'Enter') e.currentTarget.blur();
                 }}
               />
-            </span>
+            </label>
           </div>
-          <p><span>Spent</span><span>{inr(c.spent)}</span></p>
+          <p><span>Spent</span><span>{inr(-c.spent)}</span></p>
           {short > 0 && (
             <button type="button" className="suggestion" onClick={() => void save(c, c.needed!)}>
               Add {inrRounded(short)} to reach the target
@@ -158,7 +158,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
 
         <section>
           <h2>Entries</h2>
-          {entries.length ? <Ledger logs={entries} onOpen={setEditing} /> : <p className="hint">Nothing logged in {monthLabel(month.month, today)}.</p>}
+          {entries.length ? <Ledger logs={entries} isOneCategory onOpen={setEditing} /> : <p className="hint">Nothing logged in {monthLabel(month.month, today)}.</p>}
         </section>
       </div>
 

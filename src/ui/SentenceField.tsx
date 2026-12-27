@@ -55,7 +55,10 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
             onEnter();
           }
           // In a sheet, Escape closes the sheet, and the sentence is still there next time.
-          if (e.key === 'Escape' && value && !e.currentTarget.closest('dialog')) onChange('');
+          if (e.key === 'Escape' && !e.currentTarget.closest('dialog')) {
+            if (value) onChange('');
+            else e.currentTarget.blur();
+          }
         }}
       />
       {value && <button type="button" className="icon-button sentence-clear" aria-label="Clear" title={isPC ? 'Clear (Esc)' : undefined} onClick={() => { onChange(''); area.current?.focus(); }}><Icon name="close" /></button>}

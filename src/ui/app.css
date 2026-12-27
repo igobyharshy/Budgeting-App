@@ -55,7 +55,7 @@
 
 * { box-sizing: border-box; margin: 0; }
 /* Text may grow to about twice its size on a phone before it stops fitting a line. */
-html { height: 100%; font-size: min(100%, 8vw); -webkit-text-size-adjust: 100%; }
+html { height: 100%; font-size: min(100%, 7.5vw); -webkit-text-size-adjust: 100%; }
 body {
   height: 100%;
   background: var(--page);
@@ -103,9 +103,9 @@ button:not(:disabled, [aria-disabled='true']):active, a:active { --state: var(--
 
 .nav { grid-row: 2; background: var(--surface-container); padding-bottom: var(--inset-bottom); view-transition-name: nav; }
 .nav ul { display: flex; height: 5rem; max-width: 40rem; margin-inline: auto; }
-.nav li { flex: 1; }
+.nav li { flex: 1; min-width: 0; }
 .nav-item { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; color: var(--soft); font: var(--t-caption); }
-.nav-icon { position: relative; display: grid; place-items: center; width: 4rem; height: 2rem; border-radius: 1rem; background: var(--state, none); }
+.nav-icon { position: relative; display: grid; place-items: center; width: min(4rem, 100%); height: 2rem; border-radius: 1rem; background: var(--state, none); }
 .nav-item[aria-current] { color: var(--ink); }
 .nav-item[aria-current] .nav-icon { background: var(--secondary-container); color: var(--on-secondary-container); }
 .badge { position: absolute; top: 0.25rem; right: 1rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--error); }
@@ -290,14 +290,14 @@ button:not(:disabled, [aria-disabled='true']):active, a:active { --state: var(--
 .hero { gap: 0.125rem; }
 .ready-label, .hero-label, .figure-label, .figure-note, .ready-note, .hero-note { color: var(--soft); font: var(--t-small); }
 .ready-label, .hero-label { font: var(--t-label); }
-.ready-amount, .hero-amount { font: var(--t-hero); overflow-wrap: anywhere; }
+.ready-amount, .hero-amount, .big { font: var(--t-hero); white-space: nowrap; }
 .ready-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .ready-actions:empty { display: none; }
 .ready-some { background: var(--primary-container); color: var(--on-primary-container); }
 .ready-over { background: var(--error-container); color: var(--on-error-container); }
 .ready:not(.ready-none) :is(.ready-label, .ready-note, .text, .inline-link) { color: inherit; }
-.notice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; margin: -0.75rem 0 var(--section); padding: 0.75rem 0.5rem 0.75rem var(--pad); border-radius: var(--r-card); background: var(--error-container); color: var(--on-error-container); font: var(--t-small); }
-.notice .text { color: inherit; }
+.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 0.75rem; margin: -0.75rem 0 var(--section); padding: 0.75rem var(--pad) 0.25rem; border-radius: var(--r-card); background: var(--error-container); color: var(--on-error-container); font: var(--t-small); }
+.notice .text { grid-column: 2; justify-self: start; margin-inline-start: -0.75rem; color: inherit; }
 
 .budget-group > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-bottom: 0.5rem; padding-inline-end: var(--pad); color: var(--soft); font: var(--t-section); }
 .budget-group h3 { font: var(--t-section); color: var(--ink); }
@@ -317,7 +317,6 @@ button:not(:disabled, [aria-disabled='true']):active, a:active { --state: var(--
 .detail > section + section, .detail > .ledger { margin-top: var(--section); }
 .app:not([data-top]) .page { padding-bottom: calc(var(--inset-bottom) + var(--section)); }
 .figure, .sum { padding: var(--pad); border-radius: var(--r-card); background: var(--card); }
-.big { font: var(--t-hero); overflow-wrap: anywhere; }
 .big.over { color: var(--over, var(--error)); }
 .figure .bar { margin-block: 0.75rem 0.5rem; }
 .figure .button-row { margin-top: 1rem; }
@@ -350,11 +349,17 @@ button:not(:disabled, [aria-disabled='true']):active, a:active { --state: var(--
 .fold summary { display: flex; align-items: center; gap: 0.5rem; min-height: var(--control); cursor: pointer; font: var(--t-label); list-style: none; }
 .fold summary > :last-child { margin-inline-start: auto; color: var(--soft); transition: rotate 150ms var(--ease); }
 .fold[open] summary > :last-child { rotate: 90deg; }
+.calendar-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; color: var(--soft); font: var(--t-small); }
+.calendar-key span { display: inline-flex; align-items: center; gap: 0.375rem; }
+.calendar-key i { width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--primary-container); }
+.calendar-key .calendar-in { background: var(--tertiary-container); }
+.calendar-key .calendar-late { background: var(--error-container); }
 .date-tile { flex: none; display: grid; justify-items: center; align-content: center; width: 2.5rem; height: 2.75rem; border-radius: 8px; background: var(--surface-container-high); font: var(--t-strong); line-height: 1.25rem; }
 .date-tile small { font: var(--t-caption); color: var(--soft); }
 .date-tile.late, .date-tile.late small { background: var(--error-container); color: var(--on-error-container); }
 
 .card { padding: var(--pad); border-radius: var(--r-card); background: var(--card); }
+.insights > * { min-width: 0; }
 .insights { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; }
 .card > h2 { font: var(--t-head); margin-bottom: 0.5rem; }
 .card > .hint { padding: 0; }
@@ -431,6 +436,9 @@ button:not(:disabled, [aria-disabled='true']):active, a:active { --state: var(--
 .option { position: relative; display: flex; align-items: center; gap: 1rem; min-height: var(--row); padding: 0.5rem var(--pad); cursor: pointer; }
 .option:has(:checked) { background: var(--secondary-container); color: var(--on-secondary-container); }
 .option:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+.option { flex-wrap: wrap; }
+.option .list-text { flex: 1 1 6rem; }
+.option .row-amount { margin-inline-start: auto; }
 .option input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; outline: none; }
 .assign-left { position: sticky; top: 3.5rem; z-index: 2; display: flex; align-items: baseline; gap: 0.5rem; padding: 0.5rem 0; background: var(--on); }
 .assign-left strong { font: var(--t-big); }
@@ -505,7 +513,9 @@ dialog { color: inherit; border: 0; }
 .menu::backdrop, .sheet-anchored::backdrop { background: none; }
 .menu button { width: 100%; min-height: 3rem; display: flex; align-items: center; gap: 0.75rem; padding: 0.25rem 0.75rem; background: var(--state, none); }
 .menu button > span:nth-child(2) { flex: 1; display: grid; }
-.menu button:disabled { opacity: 0.45; cursor: default; }
+.menu button:disabled { cursor: default; }
+/* The reason stays easy to read. */
+.menu button:disabled > .icon, .menu button:disabled > span > :not(small), .menu button:disabled > span:not(:has(small)) { opacity: 0.45; }
 .menu button:focus-visible { outline-offset: -2px; }
 .menu small, .menu .icon, .menu kbd { color: var(--soft); }
 .menu .danger, .menu .danger .icon { color: var(--error); }
@@ -559,9 +569,9 @@ dialog { color: inherit; border: 0; }
   .budget-group + .budget-group, .list-section + .list-section { margin-top: var(--section); }
   .insights > * { width: 100%; }
   .month-switch { max-width: 41.5rem; margin-inline: -0.75rem; }
-  .month-switch h2 { flex: 1; }
+  .month-switch h2 { flex: 1; min-width: 0; }
   .month-switch-other { flex-wrap: wrap; }
-  .month-switch-other .button { order: 4; margin-inline: auto; }
+  .month-switch-other .button { order: 4; flex: 0 0 100%; }
 }
 /* A phone on its side has little height to give away. */
 @media (max-height: 480px) {
@@ -576,8 +586,6 @@ dialog { color: inherit; border: 0; }
   .screen > .fab { font-size: 0; gap: 0; padding-inline: 1rem; }
   .month-switch h2 { min-width: 6.5rem; }
   .page .tile:not(.chip .tile), .spend-share { display: none; }
-  .notice { grid-template-columns: auto minmax(0, 1fr); }
-  .notice .button { grid-column: 2; justify-self: start; margin-inline-start: -0.75rem; }
   .sort-row { flex-wrap: wrap; padding-inline-start: var(--pad); }
   .sort-row > .row { flex-basis: 100%; padding-inline: 0; }
   .spend-list li > * { grid-template: 'name amount' auto 'bar bar' auto / minmax(0, 1fr) auto; }

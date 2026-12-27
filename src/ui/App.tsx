@@ -6,6 +6,7 @@ import { AccountsPage } from './AccountsPage';
 import { BillsPage } from './BillsPage';
 import { BudgetPage } from './BudgetPage';
 import { currentDevice, useIsPC } from './device';
+import { keepFocus } from './focus';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { InsightsPage } from './InsightsPage';
@@ -68,6 +69,9 @@ function Shell() {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
+  const screen = useRef<HTMLDivElement>(null);
+  const isOpen = status === 'ready' && (isWelcomeDone || !needsWelcome(accounts, logs));
+  useEffect(() => (isPC && screen.current ? keepFocus(screen.current) : undefined), [isPC, isOpen]);
   const isMoved = useRef(false);
   useEffect(() => {
     document.title = `${page === 'log' ? '' : `${page[0]!.toUpperCase()}${page.slice(1)}, `}${APP_NAME}`;
@@ -151,7 +155,7 @@ function Shell() {
         )}
       </nav>
 
-      <div className="screen">
+      <div ref={screen} className="screen">
         {page === 'log' && <LogPage entryId={args[0]} onAddAccount={() => setIsAddingAccount(true)}>{snackbar}</LogPage>}
         {page === 'budget' && <BudgetPage month={args[0] ?? today.slice(0, 7)} categoryId={args[1]} />}
         {page === 'bills' && <BillsPage billId={args[0]} />}
@@ -190,7 +194,7 @@ function useKeys({ onUndo, onFind, onKeys, onLog, isReady }: { onUndo?: () => vo
       }
       const active = document.activeElement as HTMLElement | null;
       const isTyping = active?.matches('input:not([type=radio], [type=checkbox]), textarea, select');
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && onUndo && !isTyping) return did(), onUndo();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && onUndo && (!isTyping || active!.matches('textarea') && !(active as HTMLTextAreaElement).value)) return did(), onUndo();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const row = active?.closest('[data-row]');
       if (row && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {

@@ -11,6 +11,7 @@ import { useMenu } from './Menu';
 import { Empty, SettingsButton, TopBar } from './parts';
 import { go, href } from './router';
 import { useStore } from './store';
+import { EditSheet } from './EditSheet';
 
 export function BillsPage({ billId }: { billId?: string }) {
   const { bills, logs, today } = useStore();
@@ -138,8 +139,7 @@ function BillPane({ bill }: { bill: Bill }) {
         <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" data-key="Escape" onClick={close}><Icon name="close" /></button>
       </header>
       <div className="pane-body">
-        {/* The next one is due after a payment, so the form starts over with it. */}
-        <section><h2>{bill.isIncome ? 'When it arrives' : 'When you pay'}</h2><PayForm key={bill.nextDate} bill={bill} onClose={() => undefined} /></section>
+        <section><h2>{bill.isIncome ? 'When it arrives' : 'When you pay'}</h2><PayForm key={bill.nextDate} bill={bill} onClose={close} /></section>
         <details className="fold">
           <summary><Icon name="edit" />Edit bill<Icon name="next" /></summary>
           <BillForm key={bill.nextDate} bill={bill} onClose={close} isPane />
@@ -166,7 +166,14 @@ function Calendar({ month, due }: { month: string; due: Due[] }) {
   const blanks = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const first = `${month}-01`;
   const days = Array.from({ length: (Date.parse(calendarEnd(month, today)) - Date.parse(first)) / DAY + 1 }, (_, i) => addDays(first, i));
+  // Only what is in sight needs explaining.
+  const kinds = [
+    { kind: 'late', label: 'Late', isShown: due.some(d => d.date < today) },
+    { kind: 'due', label: 'To pay', isShown: due.some(d => d.date >= today && !d.bill.isIncome) },
+    { kind: 'in', label: 'Coming in', isShown: due.some(d => d.date >= today && d.bill.isIncome) },
+  ].filter(k => k.isShown);
   return (
+    <section>
     <div className="calendar" role="group" aria-label="Days with bills">
       {WEEK.map((d, i) => <span key={i} className="calendar-week" aria-hidden="true">{d}</span>)}
       {days.map((date, i) => {
@@ -186,6 +193,8 @@ function Calendar({ month, due }: { month: string; due: Due[] }) {
         );
       })}
     </div>
+    {kinds.length > 0 && <p className="calendar-key" aria-hidden="true">{kinds.map(k => <span key={k.kind}><i className={`calendar-${k.kind}`} />{k.label}</span>)}</p>}
+    </section>
   );
 }
 
@@ -195,23 +204,31 @@ function PaidRow({ log: l }: { log: Log }) {
   const category = l.category ? categoryById.get(l.category) : undefined;
   const name = bills.find(b => b.id === l.billId)?.name ?? l.item;
   const amount = <span className={l.type === 'income' ? 'row-amount in' : 'row-amount'}>{l.type === 'income' ? '+' : ''}{inr(l.amount)}</span>;
-  const open = () => go(href('log', l.id));
+  const [isOpen, setIsOpen] = useState(false);
+  const open = () => setIsOpen(true);
+  const sheet = isOpen && <EditSheet log={l} onClose={() => setIsOpen(false)} />;
   if (isPC) {
     return (
+      <>
       <button type="button" className="row bill-row" data-row onClick={open}>
         <span>{dayLabel(l.date)}</span><span className="row-item" title={name}>{name}</span><span />
         <span className="bill-category">{category && <><CategoryIcon icon={category.icon} hue={category.hue} size="s" /><span>{category.name}</span></>}</span>
         <span>{accountById.get(l.accountId)?.name}</span>
         {amount}
       </button>
+      {sheet}
+      </>
     );
   }
   return (
+    <>
     <button type="button" className="row bill-row" onClick={open}>
       {category ? <CategoryIcon icon={category.icon} hue={category.hue} /> : <span className="tile tile-m" aria-hidden="true"><Icon name="check" /></span>}
       <span className="row-text"><span className="row-item">{name}</span><span className="row-detail">{dayLabel(l.date)}</span></span>
       {amount}
     </button>
+    {sheet}
+    </>
   );
 }
 

@@ -12,7 +12,7 @@ test('a backup downloads, restores and can be undone', async ({ page }) => {
   await expect(rows(page)).toHaveCount(1);
   await settings(page);
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: /Save a backup/ }).click();
+  await page.getByRole('button', { name: /Back up to a file/ }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^spendwell-\d{4}-\d\d-\d\d\.zip$/);
 
@@ -55,7 +55,7 @@ const check = async (page: Page, where: string) => {
 };
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`nothing blocks assistive technology, ${colorScheme}`, async ({ page }) => {
+  test(`nothing blocks assistive technology, ${colorScheme}`, async ({ page, isMobile }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.goto('/');
@@ -74,13 +74,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
       await check(page, name);
     }
+    if (isMobile) await page.goBack();
     await go(page, 'Budget');
-    await page.getByRole('button', { name: 'Assign', exact: true }).click();
-    await check(page, 'assign');
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Edit categories' }).click();
-    await check(page, 'arrange');
-    await page.getByRole('button', { name: 'Edit Groceries' }).click();
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Assign', exact: true }).click();
+      await check(page, 'assign');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Edit categories' }).click();
+      await check(page, 'arrange');
+      await page.getByRole('button', { name: 'Edit Groceries' }).click();
+    } else {
+      await page.locator('.budget-row', { hasText: 'Groceries' }).click({ button: 'right' });
+      await check(page, 'menu');
+      await page.getByRole('menuitem', { name: 'Edit category' }).click();
+    }
     await check(page, 'category');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

@@ -36,7 +36,8 @@ export function SyncSheet({ email: known, startsAtSignIn, onClose }: { email?: s
   const [hasBoth, setHasBoth] = useState(false);
   const isPC = useIsPC();
   const isLong = mode === 'in' || password.length >= MIN_PASSWORD;
-  const isReady = /.+@.+\..+/.test(email.trim()) && password.length > 0 && isLong;
+  const hasEmail = /.+@.+\..+/.test(email.trim());
+  const isReady = hasEmail && password.length > 0 && isLong;
 
   const attempt = async (work: () => Promise<'done' | 'both' | void>) => {
     setIsBusy(true);
@@ -74,8 +75,10 @@ export function SyncSheet({ email: known, startsAtSignIn, onClose }: { email?: s
   return (
     <Sheet title={startsAtSignIn ? 'Open your budget' : 'Sync your devices'} onClose={onClose} isQuestion={startsAtSignIn} icon="sync">
       <form
+        noValidate
         onSubmit={e => {
           e.preventDefault();
+          if (!hasEmail) return setProblem(PROBLEMS['invalid-email']);
           if (!isReady || isBusy) return;
           void attempt(() => cloud.connect(email, password, mode === 'up', logs.length > 0 || accounts.some(a => a.name !== 'Cash' || a.balance !== 0)));
         }}

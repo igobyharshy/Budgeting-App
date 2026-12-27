@@ -92,6 +92,7 @@
   .work-page > .page, .work, .log-page { background: var(--sheet); }
   .work, .work-page > .page, .log-page > .dock { border-start-start-radius: 8px; box-shadow: 0 0 0 1px var(--hair); }
   .work { display: grid; grid-template-columns: minmax(0, 1fr) var(--pane); }
+  .work > .page { container: work / inline-size; }
   .work > .page:only-child { grid-column: 1 / -1; }
   .page { padding: 0 var(--gutter) var(--gutter) !important; }
   .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: 1px solid var(--hair); }
@@ -117,7 +118,8 @@
   .tile-ask { color: var(--warning); }
   .group { border-radius: 0; overflow: visible; }
   .list-row, .need { gap: 0.625rem; padding: 0.25rem 0.5rem; margin-inline: -0.5rem; width: calc(100% + 1rem); border-radius: 6px; }
-  .list-row:disabled { cursor: default; opacity: 0.6; }
+  .list-row:disabled { cursor: default; }
+  .list-row:disabled .list-text > span { opacity: 0.6; }
   .list-row[aria-current], .row[aria-current], .left-list a[aria-current], .budget-row[data-chosen] {
     --over: color-mix(in srgb, var(--error), var(--ink) 45%); background: var(--chosen); color: var(--on-secondary-container);
   }
@@ -151,7 +153,7 @@
 
   /* What was understood lines up with the list below it: entry, category, account, time, amount. */
   .reading { padding-top: 0.5rem; }
-  .entry { display: grid; grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1fr) minmax(8.25rem, 1fr) 9.25rem 5.5rem; align-items: center; gap: 0 0.5rem; }
+  .entry { display: grid; grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1fr) minmax(8.25rem, 1fr) 9.25rem 6.5rem; align-items: center; gap: 0 0.5rem; }
   .entry + .entry { margin-top: 0.375rem; padding-top: 0.375rem; }
   .entry-main, .chips { display: contents; }
   .entry-main .entry-item { grid-area: 1 / 1; height: 2rem; padding-inline: 0.5rem; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--hair); }
@@ -174,7 +176,9 @@
   .chip-spent::before { border: 0; }
   .chip-spent .chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .entry:has(.chip-spent) .entry-item { padding-inline-end: 2.125rem; }
-  .chip-type { grid-area: 2 / 4; justify-self: start; margin-top: 0.375rem; height: 1.75rem; }
+  .chip-type:not(.chip-spent) { grid-area: 1 / 1; justify-self: end; margin-inline-end: 0.25rem; height: 1.5rem; }
+  .chip-type:not(.chip-spent) .icon { display: none; }
+  .entry:has(.chip-type:not(.chip-spent)) .entry-item { padding-inline-end: 5.25rem; }
   .entry-note { grid-area: 2 / 1 / auto / 4; padding: 0.375rem 0.5rem 0; }
   .question { padding-top: 0.75rem; align-items: center; gap: 0.5rem; }
   .question legend { float: left; margin-inline-end: 0.5rem; padding: 0; line-height: 2rem; }
@@ -182,7 +186,7 @@
 
   .ledger { container: ledger / inline-size; }
   .ledger-head, .budget-head, .bills-head { position: sticky; top: 0; z-index: 2; display: grid; align-items: center; height: 2rem; background: var(--on); color: var(--soft); font: var(--t-section); box-shadow: 0 1px 0 var(--hair); }
-  .ledger-head, .ledger .row { grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1fr) minmax(8.25rem, 1fr) 9.25rem 5.5rem; column-gap: 0.5rem; }
+  .ledger-head, .ledger .row { grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1fr) minmax(8.25rem, 1fr) 9.25rem 6.5rem; column-gap: 0.5rem; }
   .ledger-head .col-amount { text-align: end; }
   .ledger section + section { margin-top: 0; }
   .ledger h2 { top: 2rem; height: 2rem; padding: 0.5rem 0 0; align-items: center; }
@@ -214,6 +218,9 @@
     .ledger:not(.ledger-account) .col-time { grid-column: 3; }
     .ledger:not(.ledger-account) .row-amount { grid-column: 4; }
   }
+  @container ledger (max-width: 33rem) {
+    .ledger-account .ledger-head, .ledger-account .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 4.5rem 5rem; }
+  }
   /* In a pane there is only room for the entry, the time and the amount. */
   @container ledger (max-width: 24rem) {
     .ledger .ledger-head { display: none; }
@@ -231,7 +238,7 @@
     .entry-amount { grid-area: 1 / 3; }
     .chip-category, .chip-from, .chip-from:has(~ .chip-category) { grid-area: 2 / 1; }
     .chip-account, .chip-to { grid-area: 2 / 2; }
-    .chip-type { grid-area: 2 / 3; height: 2rem; margin: 0; max-width: 100%; justify-self: stretch; }
+    .chip-type:not(.chip-spent) { grid-area: 1 / 1 / auto / 3; }
     .chip-date { grid-area: 3 / 1; justify-self: stretch; max-width: none; }
     .chip-time { grid-area: 3 / 2; justify-self: stretch; max-width: none; }
     .chip-category:has(~ .chip-from) { grid-area: 4 / 1; }
@@ -259,7 +266,8 @@
   .month-switch .button { margin-inline-start: 0.25rem; min-height: 1.75rem; }
   .ready { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0; padding: 0.75rem 0; border-radius: 0; background: none; color: inherit; }
   .ready-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; }
-  .ready-actions { flex: none; margin-inline-end: -0.625rem; }
+  .ready-actions { flex: none; }
+  .ready-actions:has(> .text:last-child) { margin-inline-end: -0.625rem; }
   .ready-label { order: 1; font: var(--t-body); }
   .ready-note { order: 2; }
   .ready-some .ready-amount { color: var(--primary); }
@@ -292,6 +300,7 @@
   .col-assign input { width: 100%; height: 1.75rem; padding-inline: 0.5rem; margin-inline-end: -0.5rem; border: 0; border-radius: 4px; background: none; text-align: end; outline: none; }
   .budget-row:hover .col-assign input { box-shadow: inset 0 0 0 1px var(--outline); }
   .budget-row .col-assign input:focus { box-shadow: inset 0 0 0 2px var(--primary); background: var(--sheet); color: var(--ink); }
+  .budget-row .col-assign input[aria-invalid] { box-shadow: inset 0 0 0 2px var(--error); }
   .col-zero, .col-zero input { color: var(--soft); }
   .budget-foot { display: flex; gap: 0.75rem; margin: 0.5rem 0 0 -0.625rem; }
   .plans .list-row { min-height: 2.5rem; }
@@ -313,7 +322,7 @@
   .target-editor .sheet-actions:not(:has(button)) { display: none; }
 
   /* ---- Bills ---- */
-  .bills-head, .bill-row { display: grid; grid-template-columns: 6.5rem minmax(7rem, 1.6fr) 6rem minmax(8rem, 1.1fr) minmax(6rem, 1fr) 5.5rem; column-gap: 0.75rem; }
+  .bills-head, .bill-row { display: grid; grid-template-columns: 6.5rem minmax(6.5rem, 1.6fr) 6rem minmax(8rem, 1.1fr) minmax(6rem, 1fr) 5.5rem; column-gap: 0.625rem; }
   .bills-head > :last-child { text-align: end; }
   .bill-row { min-height: 2rem; padding: 0 0.5rem; margin-inline: -0.5rem; width: calc(100% + 1rem); border-radius: 6px; }
   .bill-row:has(> :nth-child(3):empty) { cursor: pointer; }
@@ -323,8 +332,8 @@
   .bill-category { display: flex; align-items: center; gap: 0.375rem; }
   .bill-category > :last-child { overflow: hidden; text-overflow: ellipsis; }
   .list-section + .list-section { margin-top: 0.5rem; }
-  .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; justify-items: center; }
-  .calendar > * { width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; text-align: center; color: var(--soft); }
+  .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; justify-items: center; }
+  .calendar > * { width: min(2rem, 100%); height: 2rem; display: grid; place-items: center; border-radius: 50%; text-align: center; color: var(--soft); }
   .calendar-week { font: var(--t-section); }
   .calendar > .calendar-due { background: var(--primary-container); color: var(--on-primary-container); }
   .calendar > .calendar-in { background: var(--tertiary-container); color: var(--on-tertiary-container); }
@@ -348,14 +357,14 @@
   .accounts-page .pane-head { padding-inline-start: var(--gutter); }
 
   /* ---- Insights: the month in one window ---- */
-  .insights:not(:has(.empty)) { display: grid; grid-template: 'spend flow flow' minmax(0, auto) 'spend worth age' minmax(0, 1fr) / minmax(21rem, 1.2fr) minmax(0, 1.1fr) minmax(0, 0.7fr); gap: 0; padding: 0 !important; align-content: stretch; }
+  .insights:not(:has(.empty)) { display: grid; grid-template: 'spend flow flow' minmax(0, auto) 'spend worth age' minmax(0, 1fr) / minmax(22rem, 1.2fr) minmax(0, 1.1fr) minmax(0, 0.7fr); gap: 0; padding: 0 !important; align-content: stretch; }
   .insights > .card { padding: 1rem var(--gutter); border-radius: 0; background: none; }
   .insights > .spend-card { grid-area: spend; border-inline-end: 1px solid var(--hair); overflow-y: auto; }
   .insights > .card:nth-child(2) { grid-area: flow; border-bottom: 1px solid var(--hair); }
   .insights > .card:nth-child(3) { grid-area: worth; }
   .insights > .card:nth-child(4) { grid-area: age; border-inline-start: 1px solid var(--hair); }
   .spend-list { margin-inline: -0.5rem; }
-  .spend-list li > * { grid-template: 'tile name bar amount share' auto / 1.25rem minmax(7.5rem, 1.1fr) minmax(4rem, 1fr) 5rem 2.25rem; min-height: 2rem; padding: 0 0.5rem; border-radius: 6px; column-gap: 0.5rem; }
+  .spend-list li > * { grid-template: 'tile name bar amount share' auto / 1.25rem minmax(7rem, 1.1fr) minmax(2rem, 1fr) 5rem 2.25rem; min-height: 2rem; padding: 0 0.5rem; border-radius: 6px; column-gap: 0.5rem; }
   .spend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spend-amount { text-align: end; }
   .spend-bar { height: 8px; }
@@ -487,6 +496,7 @@
   .welcome form .welcome-actions { justify-content: end; border-top: 1px solid var(--hair); margin-top: 1.25rem; padding-top: 0.75rem; }
   .welcome form .big-button { width: auto; min-height: 2rem; }
   .welcome > form { padding: 1.25rem 1.25rem 0.75rem; border-radius: 8px; background: var(--sheet); box-shadow: 0 0 0 1px var(--hair); --label: 9.5rem; }
+  .welcome:not(.welcome-start) { place-content: start center; padding-top: max(var(--title-bar), 12vh); }
   .welcome > form > .field { margin-top: 1rem; max-width: 24rem; }
   .welcome > form h1 { font: 400 1.25rem/1.75rem var(--display); }
   .new-account { padding: 0; margin-bottom: 0; }
@@ -495,6 +505,18 @@
   .pick-group { gap: 0.375rem; margin-top: 0.875rem; }
   .pick { min-height: 2rem; padding: 0 0.75rem 0 0.5rem; }
   .pick > .icon, .pick > .icon svg { width: 1rem; height: 1rem; }
+}
+
+/* Less room for the tables than they need, whatever the window is: fewer and tighter columns. */
+@container work (max-width: 41.9rem) {
+  :root[data-device='pc'] {
+    .budget-head, .budget-row, .budget-group > header { grid-template-columns: minmax(7.75rem, 1fr) minmax(5.5rem, 0.5fr) 5rem 5rem 5rem; column-gap: 0.5rem; }
+    .budget-text { grid-template-columns: minmax(0, 1fr); }
+    /* No room for both, and being short is what needs doing. */
+    .budget-text:has(small) .bar, .more { display: none; }
+    .bills-head, .bill-row { grid-template-columns: 5.75rem minmax(0, 1.2fr) 5.5rem minmax(0, 1.2fr) 5.5rem; column-gap: 0.5rem; }
+    .bills-head > :nth-child(5), .bill-row > :nth-child(5) { display: none; }
+  }
 }
 
 @keyframes pop { from { opacity: 0; translate: 0 -4px; } }
@@ -507,15 +529,11 @@
     .nav-brand { justify-content: center; padding: 0; }
     .nav-brand > span:last-child, .nav-log > span:last-child, .nav-label, .nav-item kbd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .nav-item, .nav-log { justify-content: center; padding-inline: 0 !important; }
-    .budget-head, .budget-row, .budget-group > header { grid-template-columns: minmax(6.5rem, 1fr) 6.25rem 5.25rem 5.25rem 5.25rem; column-gap: 0.5rem; }
-    .budget-text { grid-template-columns: minmax(0, 1fr); }
-    /* No room for both, and being short is what needs doing. */
-    .budget-text:has(small) .bar, .more { display: none; }
     .welcome-start { grid-template-columns: 21rem 23rem; column-gap: 2.5rem; }
-    .bills-head, .bill-row { grid-template-columns: 5.75rem minmax(0, 1.4fr) 5.5rem minmax(0, 1fr) 5.5rem; column-gap: 0.5rem; }
-    .bills-head > :nth-child(5), .bill-row > :nth-child(5) { display: none; }
+    /* The bars are too short to say anything here. */
+    .spend-bar { display: none; }
     .insights:not(:has(.empty)) { grid-template-columns: minmax(18.5rem, 1.2fr) minmax(0, 1fr) minmax(0, 0.7fr); }
-    .spend-list li > * { grid-template-columns: 1.25rem minmax(6.5rem, 1fr) minmax(1.5rem, 0.4fr) 4.5rem 2.25rem; }
+    .spend-list li > * { grid-template: 'tile name amount share' auto / 1.25rem minmax(6.5rem, 1fr) 5rem 2.25rem; }
   }
 }
 @media (min-width: 1600px) {
