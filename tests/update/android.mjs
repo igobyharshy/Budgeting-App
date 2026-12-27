@@ -48,6 +48,14 @@ function screen() {
     return [];
   }
 }
+/** What a failed run needs to be understood. */
+function explain() {
+  console.log(shell('dumpsys activity activities').split('\n').filter(line => /ResumedActivity/.test(line)).join('\n'));
+  console.log(shell(`dumpsys activity exit-info ${ID}`).slice(0, 3000));
+  console.log(shell(`dumpsys package com.google.android.webview`).match(/versionName=\S+/)?.[0]);
+  console.log(adb('logcat', '-d', '-b', 'crash').slice(-4000));
+  console.log(adb('logcat', '-d', '-s', 'AppUpdate', 'PackageInstaller', 'PackageInstallerSession', 'Capacitor', 'Capacitor/Console', 'chromium', 'cr_*').slice(-8000));
+}
 async function find(pattern, seconds = 60) {
   const end = Date.now() + seconds * 1000;
   let nodes = [];
@@ -58,7 +66,7 @@ async function find(pattern, seconds = 60) {
     await sleep(1000);
   }
   console.log(nodes.map(n => n.text).filter(Boolean));
-  console.log(adb('logcat', '-d', '-s', 'AppUpdate:*', 'PackageInstaller:*', 'Capacitor/Console:*', 'AndroidRuntime:E').slice(-6000));
+  explain();
   throw new Error(`Not on the screen: ${pattern}`);
 }
 async function tap(pattern, seconds) {
@@ -71,7 +79,7 @@ async function updated(version, seconds = 120) {
     if (installedVersion() === version) return console.log(`Now ${version}`);
     await sleep(1000);
   }
-  console.log(adb('logcat', '-d', '-s', 'AppUpdate:*', 'PackageInstaller:*', 'AndroidRuntime:E').slice(-6000));
+  explain();
   throw new Error(`Still ${installedVersion()}, not ${version}`);
 }
 const start = () => shell(`am start -W -n ${ID}/.MainActivity`);
@@ -87,6 +95,8 @@ async function test() {
 
   step('Install 0.0.1 and log something');
   adb('install', '-r', path.join(FEED, '0.0.1', 'spendwell.apk'));
+  // A phone that has just started brings its home screen to the front once more.
+  await sleep(20_000);
   start();
   await tap(/Just start logging/, 120);
   await tap(n => n.kind === 'android.widget.EditText');
