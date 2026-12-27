@@ -3,9 +3,10 @@
 A budget you keep by saying what you spent. Type "McChicken burger 556 using my SBI card" and Spendwell logs it, takes it out of the right category, and shows what is left. It runs in the browser, as a Windows app and as an Android app, and syncs between them.
 
 <p>
-<img src="docs/phone.png" width="240" alt="A sentence with two purchases typed into the phone app, and a card showing what was understood">
+<img src="docs/phone.png" width="240" alt="A sentence with two purchases typed into the phone app, and what was understood below it">
 <img src="docs/phone-budget.png" width="240" alt="The Budget page on a phone, with money ready to assign and what is left in each category">
-<img src="docs/desktop.png" width="640" alt="The Budget page on a computer, with assigned, spent and available columns">
+<img src="docs/desktop.png" width="640" alt="The Budget page on a computer, with assigned, spent and available columns and one category open beside them">
+<img src="docs/desktop-playful.png" width="640" alt="The same page in the Playful style, with rounded tiles and big numbers">
 </p>
 
 ## Run it
