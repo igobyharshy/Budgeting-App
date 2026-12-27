@@ -31,7 +31,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
-      - run: npm ci && (cd desktop && npm ci)
+      # The web app does not need the one package that would be compiled here.
+      - run: npm ci --ignore-scripts && (cd desktop && npm ci)
       - run: node tests/update/windows.mjs
 
   android:
