@@ -56,7 +56,7 @@ Android only installs an update that is signed with the same key as the app on t
 | `src/parser` | Turns a sentence or a pasted bank message into entries with rules. No AI model, no network. |
 | `src/budget` | The words, dates and choices around the budget: bill matching, plans for assigning money, bank messages. |
 | `src/engine` | The only code that talks to Actual's engine (`@actual-app/api`), and the account and sync client (`cloud.ts`). |
-| `src/ui` | The screens. `tokens.css` comes from `npm run theme`. |
+| `src/ui` | The screens. `app.css` has what both devices share and the phone layout, `pc.css` the computer layout, `playful.css` the Playful style. `tokens.css` comes from `npm run theme`. |
 | `supabase` | The sync server: tables in a private `sync` schema and the `budget-sync` Edge Function. |
 | `desktop` | The Windows shell around the web build. `updates.cjs` updates it. |
 | `android` | The Capacitor project around the web build. `AppUpdate.java` updates it. |
@@ -64,6 +64,12 @@ Android only installs an update that is signed with the same key as the app on t
 To fix a sentence the app misreads, add it to `src/parser/sentences.ts` with the right answer, then change the rules until every sentence passes.
 
 The name lives in `src/app.config.ts`. The app ids are in `capacitor.config.ts`, `android/app/build.gradle` and `desktop/package.json`.
+
+## How it looks
+
+The design follows the skill in `.claude/skills/harshy-design-system`. Phones and computers share pages, words and colours, and each has its own layout: four tabs and sheets on a phone, and a sidebar, tables, side panes and right-click menus on a computer. Press `?` on a computer for the shortcuts.
+
+Under Settings, Appearance, you can pick light or dark, one of twelve colours and, on a computer, the Standard or Playful style. To change a colour, edit `scripts/theme.mjs` and run `npm run theme`. `npm test` checks that text stays readable in all of them.
 
 ## Rules the app follows
 
