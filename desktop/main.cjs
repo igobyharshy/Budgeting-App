@@ -1,12 +1,17 @@
 // The web app in a window of its own. It has no access to the computer beyond
-// what a web page has: no Node in the page, and links open in the browser.
+// what a web page has, except to update the app (preload.cjs): no Node in the
+// page, and links open in the browser.
 const { app, BrowserWindow, Menu, nativeTheme, net, protocol, shell } = require('electron');
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const { startUpdates } = require('./updates.cjs');
+
 const ROOT = path.join(__dirname, 'app');
 const HOME = 'app://spendwell/index.html';
+/** As high as the app's own top bar, in src/ui/pc.css. */
+const TITLE_BAR = 48;
 const windowFile = () => path.join(app.getPath('userData'), 'window.json');
 
 // A secure address of its own, because the budget is kept in browser storage that file:// pages do not get.
@@ -30,22 +35,37 @@ function savedWindow() {
   }
 }
 
+/** The window's buttons sit on the app's top bar, so they take its colour. */
+function titleBar(color) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  return { color, symbolColor: r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#1d1b20' : '#e6e0e9', height: TITLE_BAR };
+}
+
 function open() {
   const { isMaximized, ...bounds } = savedWindow();
+  const background = nativeTheme.shouldUseDarkColors ? '#141218' : '#f8f2fa';
   const window = new BrowserWindow({
     ...bounds,
-    minWidth: 380,
+    minWidth: 880,
     minHeight: 560,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101411' : '#f1f5ee',
+    backgroundColor: background,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBar(background),
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   if (isMaximized) window.maximize();
   window.once('ready-to-show', () => window.show());
   window.on('close', () => {
     writeFileSync(windowFile(), JSON.stringify({ ...window.getNormalBounds(), isMaximized: window.isMaximized() }));
+  });
+  // The page names its colour in <meta name="theme-color">, which changes with the look picked in Settings.
+  window.webContents.on('did-change-theme-color', (_event, color) => {
+    if (!color || process.platform === 'darwin') return;
+    window.setTitleBarOverlay(titleBar(color));
+    window.setBackgroundColor(color);
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url);
@@ -54,6 +74,7 @@ function open() {
   window.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('app://spendwell/')) event.preventDefault();
   });
+  startUpdates(window);
   void window.loadURL(HOME);
 }
 

@@ -1,15 +1,17 @@
 import { useState } from 'react';
 
-import { inMonth, READY, shortBy } from '../budget/plan';
+import { inMonth, shortBy } from '../budget/plan';
 import * as engine from '../engine';
 import type { BudgetMonth, CategoryMonth, Log, Target } from '../engine';
-import { describe, toneOf, useAssign } from './BudgetPage';
-import { CategorySheet, MoveSheet, TargetSheet } from './BudgetSheets';
+import { describe, toneOf, useAssign, useCategoryActions } from './BudgetPage';
+import { TargetEditor, TargetSheet } from './BudgetSheets';
+import { useIsPC } from './device';
 import { EditSheet } from './EditSheet';
-import { dueLabel, inr, monthLabel, paiseToText, textToSigned } from './format';
+import { dueLabel, groupDigits, inr, inrRounded, monthLabel, paiseToText, textToSigned } from './format';
 import { CategoryIcon, Icon } from './Icon';
 import { Ledger } from './Ledger';
-import { Bar, SwitchRow } from './parts';
+import { MoreButton } from './Menu';
+import { Bar, NameField, SwitchRow, selectAll } from './parts';
 import { go, goUp, href } from './router';
 import { useStore } from './store';
 
@@ -29,8 +31,8 @@ export function targetText(target: Target, today: string, billNames: string[]): 
 }
 
 export function CategoryPane({ category: c, month }: { category: CategoryMonth; month: BudgetMonth }) {
-  const { today, logs, bills, change } = useStore();
-  const [open, setOpen] = useState<'move' | 'target' | 'edit' | null>(null);
+  const { today, logs, bills, categories, change } = useStore();
+  const [isTargeting, setIsTargeting] = useState(false);
   const [editing, setEditing] = useState<Log | null>(null);
   const [text, setText] = useState<string | null>(null);
   const save = useAssign(month);
@@ -45,25 +47,42 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
     if (typed !== null) void save(c, typed);
   };
 
+  const isPC = useIsPC();
+  const actions = useCategoryActions(c, month);
+  const look = { name: c.name, groupId: c.groupId, icon: c.icon, hue: c.hue, hidden: c.hidden };
+  const spentShare = c.balance - c.spent > 0 ? -c.spent / (c.balance - c.spent) : c.spent < 0 ? 1 : 0;
+
   return (
-    <section className="split-detail" aria-label={c.name}>
-      <header className="top-bar">
-        <button type="button" className="icon-button" aria-label="Back to budget" onClick={() => goUp(up)}><Icon name="back" className="narrow-only" /><Icon name="close" className="wide-only" /></button>
-        <h1><CategoryIcon icon={c.icon} hue={c.hue} size="s" />{c.name}</h1>
-        <div className="top-bar-actions">
-          <button type="button" className="icon-button" aria-label="Edit category" onClick={() => setOpen('edit')}><Icon name="edit" /></button>
-        </div>
-      </header>
-      <div className="page detail">
+    <>
+      {isPC ? (
+        <header className="pane-head">
+          <button type="button" className="icon-button" aria-label="Edit category" title="Edit category" onClick={() => actions.open('edit')}><CategoryIcon icon={c.icon} hue={c.hue} size="s" /></button>
+          <h2><NameField
+            label="Category name" name={c.name} isTaken={name => categories.some(x => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())}
+            onRename={name => void change(`Changed ${name}.`, () => engine.editCategory(c, { ...look, name }), () => engine.editCategory({ ...c, name }, look))}
+          /></h2>
+          <MoreButton label="More" items={actions.items} />
+          <button type="button" className="icon-button" aria-label="Back to budget" title="Close (Esc)" data-key="Escape" onClick={() => go(up)}><Icon name="close" /></button>
+        </header>
+      ) : (
+        <header className="top-bar">
+          <button type="button" className="icon-button" aria-label="Back to budget" onClick={() => goUp(up)}><Icon name="back" /></button>
+          <h1>{c.name}</h1>
+          <div className="top-bar-actions">
+            <button type="button" className="icon-button" aria-label="Edit category" onClick={() => actions.open('edit')}><Icon name="edit" /></button>
+          </div>
+        </header>
+      )}
+      <div className={isPC ? 'pane-body detail' : 'page detail'}>
         <section className="figure">
-          <p className={c.balance < 0 ? 'big over' : 'big'}>{inr(c.balance)}</p>
+          <p className={c.balance < 0 ? 'big over' : 'big'}>{inr(Math.abs(c.balance))}</p>
           <p className="figure-label">{c.balance < 0 ? 'over' : 'available'} in {monthLabel(month.month, today)}</p>
-          <Bar share={c.balance - c.spent > 0 ? -c.spent / (c.balance - c.spent) : c.spent < 0 ? 1 : 0} tone={toneOf(c)} />
-          <p className="figure-note">{describe(c)}</p>
+          <Bar share={spentShare} isOver={toneOf(c) === 'over'} />
+          {toneOf(c) === 'short' && <p className="figure-note">{describe(c)}</p>}
           <div className="button-row">
             {c.balance < 0
-              ? <button type="button" className="button filled" onClick={() => setOpen('move')}>Cover it</button>
-              : <button type="button" className="button tonal" onClick={() => setOpen('move')}><Icon name="move" />Move money</button>}
+              ? <button type="button" className="button filled" onClick={() => actions.open('move')}>Cover it</button>
+              : <button type="button" className="button tonal" onClick={() => actions.open('move')}><Icon name="move" />Move money</button>}
           </div>
         </section>
 
@@ -71,42 +90,44 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
           {carriedOver !== 0 && <p><span>From last month</span><span>{inr(carriedOver)}</span></p>}
           <div className="sum-assign">
             <label htmlFor="assigned">Assigned</label>
-            <span className="money-box">
+            <label className="money-box">
               <span aria-hidden="true">₹</span>
               <input
                 id="assigned"
+                size={1}
                 inputMode="decimal"
                 autoComplete="off"
                 aria-invalid={typed === null || undefined}
-                value={text ?? paiseToText(c.budgeted)}
-                onFocus={e => e.currentTarget.select()}
+                value={text ?? groupDigits(paiseToText(c.budgeted))}
+                onFocus={e => selectAll(e.currentTarget)}
                 onChange={e => setText(e.target.value)}
                 onBlur={commit}
                 onKeyDown={e => {
                   if (e.key === 'Enter') e.currentTarget.blur();
                 }}
               />
-            </span>
+            </label>
           </div>
-          <p><span>Spent</span><span>{inr(c.spent)}</span></p>
-          <p className="sum-total"><span>Available</span><span>{inr(c.balance)}</span></p>
+          <p><span>Spent</span><span>{inr(-c.spent)}</span></p>
           {short > 0 && (
             <button type="button" className="suggestion" onClick={() => void save(c, c.needed!)}>
-              Add {inr(short)} to reach the target
+              Add {inrRounded(short)} to reach the target
             </button>
           )}
         </section>
 
         <section>
           <h2>Target</h2>
-          <button type="button" className="list-row boxed" onClick={() => setOpen('target')}>
+          {isPC ? <TargetEditor key={JSON.stringify(c.target)} category={c} month={month} /> : (
+          <button type="button" className="list-row boxed" onClick={() => setIsTargeting(true)}>
             <Icon name="target" />
             <span className="list-text">
               <span>{c.target ? targetText(c.target, today, ownBills.map(b => b.name)) : 'Set a target'}</span>
-              <small>{c.target ? (c.needed === null ? 'Actual can’t work this one out' : `${inr(c.needed)} this month`) : 'Say how much this needs, and see each month what is missing'}</small>
+              <small>{c.target ? (c.needed === null ? 'Actual can’t work this one out' : `${inrRounded(c.needed)} this month`) : 'Say how much this needs, and see each month what is missing'}</small>
             </span>
             <Icon name="next" />
           </button>
+          )}
         </section>
 
         {ownBills.length > 0 && (
@@ -115,7 +136,7 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
             <ul className="group">
               {ownBills.map(b => (
                 <li key={b.id}>
-                  <button type="button" className="list-row" onClick={() => go('#/bills')}>
+                  <button type="button" className="list-row" onClick={() => go(href('bills', b.id))}>
                     <Icon name="repeat" />
                     <span className="list-text"><span>{b.name}</span><small>{dueLabel(b.nextDate, today)}</small></span>
                     <span className="row-amount">{inr(b.amount)}</span>
@@ -137,14 +158,13 @@ export function CategoryPane({ category: c, month }: { category: CategoryMonth; 
 
         <section>
           <h2>Entries</h2>
-          {entries.length ? <Ledger logs={entries} onOpen={setEditing} /> : <p className="hint">Nothing in {monthLabel(month.month, today)}.</p>}
+          {entries.length ? <Ledger logs={entries} isOneCategory onOpen={setEditing} /> : <p className="hint">Nothing logged in {monthLabel(month.month, today)}.</p>}
         </section>
       </div>
 
-      {open === 'move' && <MoveSheet month={month} coverId={c.balance < 0 ? c.id : undefined} fromId={c.balance > 0 ? c.id : READY} toId={c.balance > 0 ? undefined : c.id} onClose={() => setOpen(null)} />}
-      {open === 'target' && <TargetSheet category={c} month={month} onClose={() => setOpen(null)} />}
-      {open === 'edit' && <CategorySheet category={c} onClose={() => setOpen(null)} onRemoved={() => go('#/budget', { replace: true })} />}
+      {actions.sheet}
+      {isTargeting && <TargetSheet category={c} month={month} onClose={() => setIsTargeting(false)} />}
       {editing && <EditSheet key={editing.id} log={editing} onClose={() => setEditing(null)} />}
-    </section>
+    </>
   );
 }

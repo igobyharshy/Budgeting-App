@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 
 type Scope = Page | Locator;
 export const box = (page: Scope) => page.getByLabel('What did you spend?');
-export const save = (page: Scope) => page.getByRole('button', { name: /^Save (₹|\d)/ });
+export const save = (page: Scope) => page.getByRole('button', { name: /^Log (₹|\d)/ });
 export const rows = (page: Scope) => page.locator('.ledger').getByRole('listitem');
 
 /** Skips setup. */
@@ -23,14 +23,20 @@ export async function setUp(page: Page) {
   await page.getByRole('button', { name: 'Add another' }).click();
   await page.getByLabel('Bank account or card').fill('SBI Credit Card');
   await page.getByLabel('You owe').fill('3000');
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Choose categories' }).click();
   await page.getByRole('checkbox', { name: 'Rent' }).check();
   await page.getByRole('button', { name: 'Start with ₹49,000' }).click();
   await expect(ready(page)).toContainText('₹49,000');
 }
 
 export const ready = (page: Page) => page.getByRole('region', { name: 'Ready to assign' });
-export const go = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+/** Insights is not at the bottom of a phone. The month on Log leads there. */
+export async function go(page: Page, name: string) {
+  const tab = page.getByRole('navigation').getByRole('link', { name, exact: true });
+  if (name !== 'Insights' || (await tab.count())) return tab.click();
+  await go(page, 'Log');
+  await page.getByRole('link', { name: /spent in/ }).click();
+}
 export const category = (page: Page, name: string) => page.locator('.budget-row', { hasText: name });
 
 export async function log(page: Scope, text: string) {
@@ -38,10 +44,20 @@ export async function log(page: Scope, text: string) {
   await save(page).click();
 }
 
+/** On a computer the amounts are typed in the table, on a phone in a sheet. */
 export async function assign(page: Page, amounts: Record<string, string>) {
+  await expect(category(page, Object.keys(amounts)[0]!)).toBeVisible();
+  if (await page.locator('.col-assign').count()) {
+    for (const [name, amount] of Object.entries(amounts)) {
+      const field = page.getByLabel(`Assigned to ${name}`);
+      await field.fill(amount);
+      await field.press('Enter');
+    }
+    return;
+  }
   await ready(page).getByRole('button', { name: 'Assign' }).click();
   const sheet = page.getByRole('dialog');
   for (const [name, amount] of Object.entries(amounts)) await sheet.getByLabel(`Assign to ${name}`).fill(amount);
-  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toBeHidden();
 }

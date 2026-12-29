@@ -1,0 +1,137 @@
+# Puts out a new version of the apps. It runs on every push to main and does
+# something when the version in package.json has no release yet: it builds the
+# Windows and Android apps and puts them in igobyharshy/spendwell-updates, where
+# installed apps look for updates. That repository is public and holds no source.
+#
+# Needs two secrets in this repository:
+#   UPDATES_TOKEN       a fine-grained token with Contents: read and write on spendwell-updates only
+#   SPENDWELL_KEYSTORE  the Android signing key: the password on the first line, then the keystore in base64
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+env:
+  UPDATES: igobyharshy/spendwell-updates
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is-new: ${{ steps.version.outputs.is-new }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          KEYSTORE: ${{ secrets.SPENDWELL_KEYSTORE }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          [ -n "$GH_TOKEN" ] || { echo "::error title=UPDATES_TOKEN is missing::Add it under Settings, Secrets and variables, Actions. Nothing was released."; exit 1; }
+          [ -n "$KEYSTORE" ] || { echo "::error title=SPENDWELL_KEYSTORE is missing::Add it under Settings, Secrets and variables, Actions. Nothing was released."; exit 1; }
+          IS_PRIVATE=$(gh api "repos/$UPDATES" --jq .private) || { echo "::error title=UPDATES_TOKEN does not work::It has expired, or it has no access to $UPDATES."; exit 1; }
+          [ "$IS_PRIVATE" = false ] || { echo "::error title=$UPDATES is private::Installed apps cannot reach it. Make it public in its settings."; exit 1; }
+          if gh api "repos/$UPDATES/releases/tags/v$VERSION" --silent 2>/dev/null; then
+            echo "::notice title=Nothing to release::$VERSION is already out. Raise the version in package.json to release a new one."
+            echo "is-new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.is-new == 'true'
+        uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - if: steps.version.outputs.is-new == 'true'
+        run: npm ci && npm run typecheck && npm test
+      # A draft, which the apps cannot see until every file is in it.
+      - if: steps.version.outputs.is-new == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release delete "v$VERSION" -R "$UPDATES" --yes 2>/dev/null || true
+          gh api "repos/$UPDATES/releases" --silent -F draft=true -f tag_name="v$VERSION" -f target_commitish=main -f name="Spendwell $VERSION" \
+            -f body="On Windows, download Spendwell-Setup-$VERSION.exe. On Android, download Spendwell-$VERSION.apk. After that, the app updates itself."
+
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.is-new == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci && npx vite build --mode android && npx cap sync android
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.SPENDWELL_KEYSTORE }}
+        run: |
+          PASSWORD=$(printf '%s\n' "$KEYSTORE" | head -n 1 | tr -d '\r ')
+          echo "::add-mask::$PASSWORD"
+          printf '%s\n' "$KEYSTORE" | tail -n +2 | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/spendwell.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/spendwell.keystore" -storepass "$PASSWORD" -alias spendwell > /dev/null \
+            || { echo "::error title=SPENDWELL_KEYSTORE cannot be read::Paste the whole file, with the password line first."; exit 1; }
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/spendwell.keystore" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+      - run: ./gradlew assembleRelease
+        working-directory: android
+      - name: Check the signature
+        # Android refuses an update signed with any other key than the one 1.0.0 has.
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | grep -q 5cddd7f40512e51b08addb58c4882ba2c1522711397ac856df357a500be40ac5 \
+            || { echo "::error title=Wrong signing key::Phones that have Spendwell would refuse this update. Nothing was released."; exit 1; }
+          mkdir out && cp "$APK" "out/Spendwell-$VERSION.apk"
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+        run: |
+          node scripts/android-feed.mjs "out/Spendwell-$VERSION.apk" "$VERSION" "https://github.com/$UPDATES/releases/download/v$VERSION/Spendwell-$VERSION.apk" > out/android.json
+          cat out/android.json
+          gh release upload "v$VERSION" out/* -R "$UPDATES"
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.is-new == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      # The web app does not need the one package that would be compiled here.
+      - run: npm ci --ignore-scripts && npm run build
+      - run: npm ci && npm run build
+        working-directory: desktop
+      - name: Upload
+        working-directory: desktop/release
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+        run: gh release upload "v$VERSION" "Spendwell-Setup-$VERSION.exe" "Spendwell-Setup-$VERSION.exe.blockmap" "Spendwell-Portable-$VERSION.exe" latest.yml -R "$UPDATES"
+
+  publish:
+    needs: [prepare, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release edit "v$VERSION" -R "$UPDATES" --draft=false --latest
+          echo "::notice title=Released::Spendwell $VERSION is offered in the apps. https://github.com/$UPDATES/releases/latest"

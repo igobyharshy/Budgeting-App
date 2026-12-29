@@ -36,9 +36,25 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => {
   await actual.shutdown();
+  vi.unstubAllGlobals();
   await rm(dir, { recursive: true });
 });
 
+// Runs in the middle of this month: a monthly bill dated the 29th or later is due on the last day of the month instead.
+// The clock keeps running, because Actual tells changes apart by their time.
+const RealDate = Date;
+const middle = new RealDate();
+middle.setDate(15);
+const offset = middle.getTime() - RealDate.now();
+vi.stubGlobal('Date', class extends RealDate {
+  constructor(...args: [] | [number | string | Date]) {
+    if (args.length) super(...args);
+    else super(RealDate.now() + offset);
+  }
+  static override now() {
+    return RealDate.now() + offset;
+  }
+});
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 const draft = (over: Partial<LogDraft> = {}): LogDraft => ({

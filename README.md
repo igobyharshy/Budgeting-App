@@ -3,9 +3,10 @@
 A budget you keep by saying what you spent. Type "McChicken burger 556 using my SBI card" and Spendwell logs it, takes it out of the right category, and shows what is left. It runs in the browser, as a Windows app and as an Android app, and syncs between them.
 
 <p>
-<img src="docs/phone.png" width="240" alt="A sentence with two purchases typed into the phone app, and a card showing what was understood">
+<img src="docs/phone.png" width="240" alt="A sentence with two purchases typed into the phone app, and what was understood below it">
 <img src="docs/phone-budget.png" width="240" alt="The Budget page on a phone, with money ready to assign and what is left in each category">
-<img src="docs/desktop.png" width="640" alt="The Budget page on a computer, with assigned, spent and available columns">
+<img src="docs/desktop.png" width="640" alt="The Budget page on a computer, with assigned, spent and available columns and one category open beside them">
+<img src="docs/desktop-playful.png" width="640" alt="The same page in the Playful style, with rounded tiles and big numbers">
 </p>
 
 ## Run it
@@ -29,7 +30,25 @@ The sync tests are skipped unless `TEST_DATABASE_URL` points at an empty Postgre
 | Windows | `npm run build`, then `npm install` and `npm run build` in `desktop/` | `desktop/release/`, an installer and a portable app |
 | Android | `npm run android` (needs JDK 21 and Android SDK 36, with `ANDROID_HOME` set) | `android/app/build/outputs/apk/debug/app-debug.apk` |
 
-Android only installs an update over an app signed with the same key. Debug builds use `~/.android/debug.keystore`, so keep that file if you change computers. The Windows app is not signed, so Windows asks before running it the first time.
+The Windows app is not signed, so Windows asks before running the installer the first time. Updates from inside the app do not ask.
+
+## Put out an update
+
+1. Raise `version` in `package.json`, for example from `1.1.0` to `1.2.0`. Both apps take their version from there.
+2. Merge to `main`.
+
+`.github/workflows/release.yml` then builds both apps and puts them in [spendwell-updates](https://github.com/igobyharshy/spendwell-updates), a public repository with installers and no source. Installed apps look there when they open and every four hours. Merging without raising the version releases nothing.
+
+It needs two secrets in this repository, under Settings, Secrets and variables, Actions:
+
+| Secret | What it is |
+|---|---|
+| `UPDATES_TOKEN` | A fine-grained token with Contents: read and write on `spendwell-updates` only. Releases stop when it expires; installed apps keep working. |
+| `SPENDWELL_KEYSTORE` | The Android signing key: its password on the first line, then the keystore in base64. |
+
+Android only installs an update that is signed with the same key as the app on the phone. Keep a copy of the key somewhere safe: without it, everyone has to uninstall Spendwell once.
+
+`.github/workflows/update-test.yml` installs an old version on Windows and on an Android emulator, updates it from inside the app and checks that the entries are still there.
 
 ## How it fits together
 
@@ -38,14 +57,20 @@ Android only installs an update over an app signed with the same key. Debug buil
 | `src/parser` | Turns a sentence or a pasted bank message into entries with rules. No AI model, no network. |
 | `src/budget` | The words, dates and choices around the budget: bill matching, plans for assigning money, bank messages. |
 | `src/engine` | The only code that talks to Actual's engine (`@actual-app/api`), and the account and sync client (`cloud.ts`). |
-| `src/ui` | The screens. `tokens.css` comes from `npm run theme`. |
+| `src/ui` | The screens. `app.css` has what both devices share and the phone layout, `pc.css` the computer layout, `playful.css` the Playful style. `tokens.css` comes from `npm run theme`. |
 | `supabase` | The sync server: tables in a private `sync` schema and the `budget-sync` Edge Function. |
-| `desktop` | The Windows shell around the web build. |
-| `android` | The Capacitor project around the web build. |
+| `desktop` | The Windows shell around the web build. `updates.cjs` updates it. |
+| `android` | The Capacitor project around the web build. `AppUpdate.java` updates it. |
 
 To fix a sentence the app misreads, add it to `src/parser/sentences.ts` with the right answer, then change the rules until every sentence passes.
 
 The name lives in `src/app.config.ts`. The app ids are in `capacitor.config.ts`, `android/app/build.gradle` and `desktop/package.json`.
+
+## How it looks
+
+The design follows the skill in `.claude/skills/harshy-design-system`. Phones and computers share pages, words and colours, and each has its own layout: four tabs and sheets on a phone, and a sidebar, tables, side panes and right-click menus on a computer. Press `?` on a computer for the shortcuts.
+
+Under Settings, Appearance, you can pick light or dark, one of twelve colours and, on a computer, the Standard or Playful style. To change a colour, edit `scripts/theme.mjs` and run `npm run theme`. `npm test` checks that text stays readable in all of them.
 
 ## Rules the app follows
 

@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+// The version is the one in package.json. 1.2.3 becomes 10203, so a newer version always has a higher code.
+def appVersion = System.getenv('APP_VERSION') ?: new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
+// Where the app looks for updates. The update test points it at a server of its own.
+def updatesUrl = System.getenv('UPDATES_URL') ?: 'https://github.com/igobyharshy/spendwell-updates/releases/latest/download/android.json'
+// Every release has to be signed with the same key, or Android refuses it as an update.
+def releaseKeystore = System.getenv('RELEASE_KEYSTORE')
+
 android {
     namespace = "app.spendwell"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +15,10 @@ android {
         applicationId "app.spendwell"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.0.0"
+        versionCode major * 10000 + minor * 100 + patch
+        versionName appVersion
+        buildConfigField 'String', 'UPDATES_URL', "\"$updatesUrl\""
+        manifestPlaceholders = [usesCleartextTraffic: updatesUrl.startsWith('http:')]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +26,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
+    signingConfigs {
+        release {
+            if (releaseKeystore) {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('RELEASE_KEYSTORE_PASSWORD')
+                keyAlias 'spendwell'
+                keyPassword System.getenv('RELEASE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

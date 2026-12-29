@@ -26,7 +26,13 @@ import target from '@material-symbols/svg-500/rounded/flag.svg?raw';
 import loan from '@material-symbols/svg-500/rounded/handshake.svg?raw';
 import lock from '@material-symbols/svg-500/rounded/lock.svg?raw';
 import signOut from '@material-symbols/svg-500/rounded/logout.svg?raw';
-import more from '@material-symbols/svg-500/rounded/more_horiz.svg?raw';
+import more from '@material-symbols/svg-500/rounded/more_vert.svg?raw';
+import up from '@material-symbols/svg-500/rounded/arrow_upward.svg?raw';
+import down from '@material-symbols/svg-500/rounded/arrow_downward.svg?raw';
+import grip from '@material-symbols/svg-500/rounded/drag_handle.svg?raw';
+import keyboard from '@material-symbols/svg-500/rounded/keyboard.svg?raw';
+import palette from '@material-symbols/svg-500/rounded/palette.svg?raw';
+import visible from '@material-symbols/svg-500/rounded/visibility.svg?raw';
 import cash from '@material-symbols/svg-500/rounded/payments.svg?raw';
 import budget from '@material-symbols/svg-500/rounded/donut_small.svg?raw';
 import budgetFill from '@material-symbols/svg-500/rounded/donut_small-fill.svg?raw';
@@ -80,9 +86,9 @@ export const CATEGORY_ICON_NAMES: Record<keyof typeof CATEGORY_ICONS, string> = 
 };
 
 const ICONS = {
-  add, account, accountFill, bank, back, forward, chart, chartFill, category, check, checkCircle, previous, next, close, cloud, cloudOff, card, remove, download,
+  add, account, accountFill, bank, back, forward, chart, chartFill, category, check, checkCircle, previous, next, close, grip, cloud, cloudOff, card, remove, download,
   logPage, logPageFill, edit, date, repeat, target, loan, lock, signOut, more, cash, budget, budgetFill, bills, billsFill, time, search, settings, settingsFill,
-  move, sync, type, trend, tune, upload, hidden, warning, mark, ...CATEGORY_ICONS,
+  move, sync, type, trend, tune, upload, hidden, visible, warning, mark, up, down, keyboard, palette, ...CATEGORY_ICONS,
 };
 export type IconName = keyof typeof ICONS;
 
@@ -91,13 +97,13 @@ export const Icon = ({ name, className = '' }: { name: IconName; className?: str
   <span className={`icon ${className}`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />
 );
 
-/** A category's icon on its own colour. */
+/** A category's icon in its own colour. */
 export function CategoryIcon({ icon, hue, size = 'm' }: { icon: string; hue: number; size?: 's' | 'm' | 'l' }) {
   const name = icon in CATEGORY_ICONS ? (icon as IconName) : 'label';
   return (
     <span
-      className={`tile tile-${size}`}
-      style={{ background: `var(--category-${hue}-container)`, color: `var(--on-category-${hue}-container)` }}
+      className={`tile tile-${size} tile-category`}
+      style={{ '--hue': `var(--category-${hue})`, '--hue-container': `var(--category-${hue}-container)`, '--on-hue-container': `var(--on-category-${hue}-container)` } as React.CSSProperties}
       aria-hidden="true"
     >
       <Icon name={name} />

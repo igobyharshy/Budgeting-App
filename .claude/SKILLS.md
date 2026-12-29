@@ -6,6 +6,7 @@ Skills in `.claude/skills` load automatically in Claude Code sessions on this re
 
 | Job | Skill |
 |---|---|
+| Any screen in this app: look, layout, themes, wording | `harshy-design-system`, before the others |
 | Critique, audit, polish and most other design work | `impeccable`, for example `/impeccable critique`, `/impeccable audit`, `/impeccable polish` |
 | Components, color roles, type and layout rules | `material-3` |
 | Avoid generic AI-looking UI | `design-taste-frontend`, `anti-ai-slop` |
@@ -15,7 +16,7 @@ Skills in `.claude/skills` load automatically in Claude Code sessions on this re
 | Phone navigation, screens and review | `mobile-*` |
 | Native Android only | `compose-agent`, `jetpack-compose-audit`, `jetpack-compose-performance`, `adaptive`, `edge-to-edge`, `navigation-3` |
 
-When skills disagree: the product brief wins, then `material-3` for component structure, tokens and accessibility, then the anti-slop skills for color, type, composition and copy. The `mobile-*` skills from Draftbit assume React Native and Expo. On a plain web app use their principles, not their code.
+When skills disagree: the product brief wins, then `harshy-design-system`, then `material-3` for component structure, tokens and accessibility, then the anti-slop skills for color, type, composition and copy. The `mobile-*` skills from Draftbit assume React Native and Expo. On a plain web app use their principles, not their code.
 
 ## Sources
 
@@ -31,6 +32,7 @@ When skills disagree: the product brief wins, then `material-3` for component st
 | `unslop` | [mshumer/unslop](https://github.com/mshumer/unslop) | `edcb62386d` | MIT |
 | `anti-ai-slop` | [Vinayak-Shukla-03/anti-ai-slop](https://github.com/Vinayak-Shukla-03/anti-ai-slop) | `c414eba61f` | MIT |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | `8da1f03018` | MIT |
+| `harshy-design-system` | Written by Harshy | | |
 | `business-logic-audit` | Written for this project | | |
 
 ## Changes from upstream

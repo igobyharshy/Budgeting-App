@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
+import { currentDevice } from './device';
+
 /** Addresses look like #/budget/2026-12/<category id>. */
 export const PAGES = ['log', 'budget', 'bills', 'accounts', 'insights', 'settings'] as const;
 export type Page = (typeof PAGES)[number];
@@ -19,18 +21,21 @@ const depth = (path: string) => path.split('/').filter(Boolean).length;
 const isStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * Tabs fade through; going into something slides forward and coming out slides
- * back, as Material's shared axis does.
+ * On a phone, going into something slides forward and coming out slides back.
+ * Tabs, and everything on a computer, change at once: they are used too often to wait for.
  */
 function show(next: string) {
   if (next === current) return;
   const [a, b] = [parse(current), parse(next)];
-  const kind = a.page !== b.page && b.page !== 'settings' && a.page !== 'settings' ? 'through' : depth(next) >= depth(current) ? 'forward' : 'back';
+  const isInside = (r: Route) => r.page === 'settings' || r.page === 'insights';
+  const isTab = a.page !== b.page && !isInside(a) && !isInside(b);
+  const isMonth = a.page === b.page && a.args.length === b.args.length;
+  const kind = isInside(b) || (!isInside(a) && depth(next) >= depth(current)) ? 'forward' : 'back';
   const update = () => {
     current = next;
     listeners.forEach(l => l());
   };
-  if (!document.startViewTransition || isStill() || document.hidden) return update();
+  if (isTab || isMonth || currentDevice() === 'pc' || !document.startViewTransition || isStill() || document.hidden) return update();
   document.documentElement.dataset.nav = kind;
   const transition = document.startViewTransition(() => flushSync(update));
   // A second tap while one runs skips it, which is fine.

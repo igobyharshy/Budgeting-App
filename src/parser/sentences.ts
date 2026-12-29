@@ -114,5 +114,8 @@ export const LATER: Sentence[] = [
   ['bought milk 60 at 8 in the morning cash', [['milk', 60]], TODAY, '08:00', 'Cash', 'Groceries'],
   ['bought medicines worth 5 hundred and 20 from Apollo sbi upi', [['medicines', 520]], TODAY, null, 'SBI Savings', 'Health'],
   ['Flat 302 rent 18000 SBI savings', [['rent', 18000]], TODAY, null, 'SBI Savings', 'Bills'],
+  ['got 500 back from Ravi in cash', [['ravi', 500]], TODAY, null, 'Cash', 'Income', 'income'],
+  ['Ravi returned 500 cash', [['ravi', 500]], TODAY, null, 'Cash', 'Income', 'income'],
+  ['returned 500 to Ravi cash', [['ravi', 500]], TODAY, null, 'Cash'],
   ['bought half kg paneer 220 cash', [['paneer', 220]], TODAY, null, 'Cash', 'Groceries'],
 ];
