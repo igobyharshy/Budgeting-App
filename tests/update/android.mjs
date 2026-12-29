@@ -145,7 +145,8 @@ async function test() {
   await find(/Coffee/);
   await find(/Spendwell 0\.0\.3 is available/);
   shell('input keyevent KEYCODE_HOME');
-  await sleep(2000);
+  // Android asks the person after all when an app was updated without asking less than 30 seconds ago.
+  await sleep(40_000);
   console.log(shell(`cmd jobscheduler run -f ${ID} 1`));
   await updated('0.0.3');
 
