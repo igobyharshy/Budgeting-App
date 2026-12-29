@@ -54,7 +54,7 @@ function explain() {
   console.log(shell(`dumpsys activity exit-info ${ID}`).slice(0, 3000));
   console.log(shell(`dumpsys package com.google.android.webview`).match(/versionName=\S+/)?.[0]);
   console.log(adb('logcat', '-d', '-b', 'crash').slice(-4000));
-  console.log(adb('logcat', '-d', '-s', 'AppUpdate', 'PackageInstaller', 'PackageInstallerSession', 'Capacitor', 'Capacitor/Console', 'chromium', 'cr_*').slice(-8000));
+  console.log(adb('logcat', '-d', '-s', 'AppUpdate', 'PackageInstaller', 'PackageInstallerSession', 'Capacitor', 'Capacitor/Console', 'chromium', 'cr_*', 'ActivityTaskManager', 'AndroidRuntime').slice(-8000));
 }
 let nodes = [];
 /** Waits for something to show, or gives nothing back. */
@@ -151,7 +151,12 @@ async function test() {
   await updated('0.0.3');
 
   step('Check the entry once more');
-  start();
+  // Android is still finishing the install for a moment, and may drop an app opened in it.
+  for (let i = 0; i < 3; i++) {
+    await sleep(5000);
+    console.log(start());
+    if (await look(/Coffee/, 30)) break;
+  }
   await find(/Coffee/);
   await find(/Updated to Spendwell 0\.0\.3|Coffee/);
   console.log('\nBoth updates worked and kept the entry.');
