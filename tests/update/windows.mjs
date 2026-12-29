@@ -67,7 +67,7 @@ offered = '0.0.2';
 let page = await start();
 await page.getByRole('button', { name: 'Just start logging' }).click({ timeout: 60_000 });
 await page.getByLabel('What did you spend?').fill('coffee 180 cash');
-await page.getByRole('button', { name: /^Save/ }).click();
+await page.getByRole('button', { name: /^Log ₹/ }).click();
 await expect(entry(page)).toBeVisible({ timeout: 15_000 });
 
 step('Update to 0.0.2 from the message');

@@ -104,14 +104,14 @@ async function test() {
   await tap(/Just start logging/, 120);
   await tap(n => n.kind === 'android.widget.EditText');
   shell('input text "coffee%s180%scash"');
-  await tap(/^Save ₹/);
+  await tap(/^Log ₹/);
   shell('input keyevent KEYCODE_BACK');
   await find(/Coffee/);
 
   step('Update to 0.0.2 from the message');
   await find(/Spendwell 0\.0\.2 is available/);
   await tap(/^Update$/);
-  await tap(/Open settings/);
+  await tap(/Open Android settings/);
   await tap(/Allow from this source/i);
   await sleep(1000);
   shell('input keyevent KEYCODE_BACK');

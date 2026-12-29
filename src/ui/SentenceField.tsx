@@ -2,6 +2,8 @@ import { useImperativeHandle, useRef } from 'react';
 import type { ReactNode, Ref } from 'react';
 
 import type { Mark } from '../parser/types';
+import { useIsPC } from './device';
+import { Icon } from './Icon';
 
 export type SentenceHandle = { focus: () => void; isEmpty: () => boolean };
 
@@ -16,6 +18,7 @@ type Props = {
 
 /** A text box that shows, in the sentence itself, which words were understood. */
 export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref }: Props) {
+  const isPC = useIsPC();
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     focus: () => area.current?.focus(),
@@ -37,9 +40,10 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
       <textarea
         ref={area}
         autoFocus={autoFocus}
+        data-autofocus={autoFocus || undefined}
         rows={1}
         aria-label="What did you spend?"
-        placeholder="Lunch 240, SBI card"
+        placeholder={isPC ? 'What did you spend? Lunch 240, SBI card' : 'Lunch 240, SBI card'}
         value={value}
         enterKeyHint="done"
         autoCapitalize="sentences"
@@ -50,8 +54,14 @@ export function SentenceField({ value, marks, onChange, onEnter, autoFocus, ref 
             e.preventDefault();
             onEnter();
           }
+          // In a sheet, Escape closes the sheet, and the sentence is still there next time.
+          if (e.key === 'Escape' && !e.currentTarget.closest('dialog')) {
+            if (value) onChange('');
+            else e.currentTarget.blur();
+          }
         }}
       />
+      {value && <button type="button" className="icon-button sentence-clear" aria-label="Clear" title={isPC ? 'Clear (Esc)' : undefined} onClick={() => { onChange(''); area.current?.focus(); }}><Icon name="close" /></button>}
     </div>
   );
 }

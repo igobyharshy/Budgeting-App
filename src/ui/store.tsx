@@ -28,6 +28,9 @@ type Store = Data & {
   categoryById: ReadonlyMap<string, Category>;
   accountById: ReadonlyMap<string, Account>;
   habits: ReadonlyMap<string, Habit>;
+  /** The sentence being typed. It waits here when the page changes or the sheet is closed. */
+  draft: string;
+  setDraft: (text: string) => void;
   notice: Notice | null;
   notify: (notice: Notice | null) => void;
   /** Runs a change, reloads, then syncs. Says so when it did not work. */
@@ -55,6 +58,7 @@ const reason = (error: unknown) => (error instanceof Error && error.message ? er
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('opening');
   const [data, setData] = useState<Data>({ accounts: [], groups: [], logs: [], bills: [], version: 0 });
+  const [draft, setDraft] = useState('');
   const [notice, notify] = useState<Notice | null>(null);
   const [today, setToday] = useState(() => dateKey(new Date()));
   const billsRunFor = useRef('');
@@ -126,10 +130,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
   const run = useCallback<Store['run']>(
     async work => {
       try {
-        const value = await work();
+        // One at a time: when two overlap, the engine can lose the second.
+        const mine = lastChange.current.then(work);
+        lastChange.current = mine.catch(() => undefined);
+        const value = await mine;
         await refresh();
         clearTimeout(syncSoon.current);
         syncSoon.current = setTimeout(() => void cloud.sync().then(hasNews => (hasNews ? refresh() : undefined)), SYNC_SOON_MS);
@@ -161,24 +169,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (log.type !== 'transfer' && !log.isAdjustment && key && !habits.has(key)) habits.set(key, { category: log.category ?? undefined, accountId: log.accountId });
     }
     return {
-      ...data, status, today, categories, habits, notice, notify, run, change, refresh,
+      ...data, status, today, categories, habits, draft, setDraft, notice, notify, run, change, refresh,
       categoryById: new Map(categories.map(c => [c.id, c])),
       accountById: new Map(data.accounts.map(a => [a.id, a])),
     };
-  }, [data, status, today, notice, run, change, refresh]);
+  }, [data, status, today, draft, notice, run, change, refresh]);
 
   return <Context value={store}>{children}</Context>;
 }
 
 /** A month's budget. Shows the last known numbers while new ones load. */
+/** The months asked for since the last change. Going from page to page then shows them at once. */
+const seenMonths = { version: -1, months: new Map<string, BudgetMonth>() };
+
 export function useMonth(month: string): BudgetMonth | null {
   const { version, status } = useStore();
-  const [known, setKnown] = useState<BudgetMonth | null>(null);
+  const [known, setKnown] = useState<BudgetMonth | null>(seenMonths.version === version ? (seenMonths.months.get(month) ?? null) : null);
   useEffect(() => {
     if (status !== 'ready') return;
     let isCurrent = true;
     engine.getMonth(month).then(
-      next => isCurrent && setKnown(next),
+      next => {
+        if (!isCurrent) return;
+        if (seenMonths.version !== version) seenMonths.months.clear();
+        seenMonths.version = version;
+        seenMonths.months.set(month, next);
+        setKnown(next);
+      },
       error => console.error('month', error),
     );
     return () => {

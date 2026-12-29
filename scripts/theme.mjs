@@ -1,63 +1,71 @@
-// Writes src/ui/tokens.css: Material 3 colour roles, category colours, shape and motion.
-// Green drives the interface. Lime (tertiary) is kept for amounts that were read
-// from a sentence and for money that still needs a job.
+// Writes src/ui/tokens.css: the colour roles for each of the 12 accents in light and
+// dark, the category and chart colours, shape and motion. The accents and the way they
+// are made come from Harshy's design system (.claude/skills/harshy-design-system).
 import { writeFileSync } from 'node:fs';
 import {
   Hct,
   MaterialDynamicColors,
+  SchemeFidelity,
+  SchemeMonochrome,
   SchemeTonalSpot,
   TonalPalette,
+  argbFromHex,
   hexFromArgb,
 } from '@material/material-color-utilities';
 
-const GREEN = 156;
-const LIME = 118;
+/** The first one is the default. src/ui/theme.ts lists the same names. */
+const ACCENTS = {
+  purple: '#6750a4', blue: '#495d92', teal: '#006b5e', green: '#3c6939', olive: '#576421', amber: '#7a590c',
+  orange: '#8c4f26', rose: '#8d4a5a', brown: '#805611', slate: '#526067', mono: '#1b1b1b', midnight: '#213050',
+};
+const SCHEMES = { mono: SchemeMonochrome, midnight: SchemeFidelity };
+/** On these the tertiary colour is too close to the accent to warn with. */
+const WARM = new Set(['amber', 'orange', 'rose']);
 
-const roles = [
+const ROLES = [
   'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer',
   'secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer',
   'tertiary', 'onTertiary', 'tertiaryContainer', 'onTertiaryContainer',
   'error', 'onError', 'errorContainer', 'onErrorContainer',
-  'surface', 'onSurface', 'onSurfaceVariant',
+  'surface', 'onSurface', 'surfaceVariant', 'onSurfaceVariant',
   'surfaceContainerLowest', 'surfaceContainerLow', 'surfaceContainer',
   'surfaceContainerHigh', 'surfaceContainerHighest',
   'inverseSurface', 'inverseOnSurface', 'inversePrimary',
   'outline', 'outlineVariant',
 ];
+const kebab = role => role.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
 
-/** In the order of HUES in src/engine/looks.ts. */
-const CATEGORY_HUES = [52, 88, 145, 192, 250, 296, 348, 24];
-
-function scheme(isDark) {
-  const s = new SchemeTonalSpot(Hct.from(GREEN, 48, 40), isDark, 0);
-  s.primaryPalette = TonalPalette.fromHueAndChroma(GREEN, 50);
-  s.secondaryPalette = TonalPalette.fromHueAndChroma(GREEN, 18);
-  s.tertiaryPalette = TonalPalette.fromHueAndChroma(LIME, isDark ? 46 : 52);
-  s.neutralPalette = TonalPalette.fromHueAndChroma(GREEN, 5);
-  s.neutralVariantPalette = TonalPalette.fromHueAndChroma(GREEN, 9);
+function roles(accent, isDark) {
+  const Scheme = SCHEMES[accent] ?? SchemeTonalSpot;
+  const scheme = new Scheme(Hct.fromInt(argbFromHex(ACCENTS[accent])), isDark, 0);
   const colors = new MaterialDynamicColors();
-  const system = roles.map(role => {
-    const color = colors[role]?.() ?? MaterialDynamicColors[role];
-    const name = role.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
-    // At full chroma a light green container glows, so in the light it is a quieter tone of the same hue.
-    const argb = role === 'primaryContainer' && !isDark ? TonalPalette.fromHueAndChroma(GREEN, 32).tone(90)
-      // And a dark lime one turns muddy, so it gets less colour and less light.
-      : role === 'tertiaryContainer' && isDark ? TonalPalette.fromHueAndChroma(LIME, 26).tone(24)
-      : color.getArgb(s);
-    return `  --md-sys-color-${name}: ${hexFromArgb(argb)};`;
-  });
-  const categories = CATEGORY_HUES.flatMap((hue, i) => {
-    const tone = (chroma, t) => hexFromArgb(TonalPalette.fromHueAndChroma(hue, chroma).tone(t));
-    return [
-      `  --category-${i}: ${tone(48, isDark ? 74 : 52)};`,
-      `  --category-${i}-container: ${tone(isDark ? 32 : 30, isDark ? 28 : 91)};`,
-      `  --on-category-${i}-container: ${tone(isDark ? 30 : 48, isDark ? 88 : 32)};`,
-    ];
-  });
-  return [...system, ...categories].join('\n');
+  return Object.fromEntries(ROLES.map(role => [kebab(role), hexFromArgb((colors[role]?.() ?? MaterialDynamicColors[role]).getArgb(scheme))]));
 }
 
-/** Material 3 Expressive springs, sampled for CSS. Damping and stiffness are the published tokens. */
+function accentCss(accent) {
+  const [light, dark] = [roles(accent, false), roles(accent, true)];
+  const lines = Object.keys(light).map(name => `  --${name}: light-dark(${light[name]}, ${dark[name]});`);
+  const from = WARM.has(accent) ? 'error' : 'tertiary';
+  lines.push(
+    `  --warning: var(--${from});`, `  --on-warning: var(--on-${from});`,
+    `  --warning-container: var(--${from}-container);`, `  --on-warning-container: var(--on-${from}-container);`,
+  );
+  return lines.join('\n');
+}
+
+/** The design system's data colours, in the order of HUES in src/engine/looks.ts. */
+const CATEGORY = ['#e8710a', '#c49000', '#1e8e3e', '#12a4af', '#1a73e8', '#7b52d6', '#d01884', '#c62828'];
+const categories = CATEGORY.flatMap((hex, i) => {
+  const { hue, chroma } = Hct.fromInt(argbFromHex(hex));
+  const tone = (c, t) => hexFromArgb(TonalPalette.fromHueAndChroma(hue, c).tone(t));
+  return [
+    `  --category-${i}: light-dark(${hex}, ${tone(Math.min(chroma, 60), 72)});`,
+    `  --category-${i}-container: light-dark(${tone(26, 91)}, ${tone(30, 27)});`,
+    `  --on-category-${i}-container: light-dark(${tone(48, 30)}, ${tone(28, 90)});`,
+  ];
+}).join('\n');
+
+/** Material 3 springs, sampled for CSS. Damping and stiffness are the published standard tokens. */
 function spring(name, damping, stiffness) {
   const w = Math.sqrt(stiffness);
   const at = t => {
@@ -72,38 +80,23 @@ function spring(name, damping, stiffness) {
   return `  --spring-${name}: ${Math.round(end * 1000)}ms linear(${points.join(', ')});`;
 }
 
-const motion = [
-  spring('fast-spatial', 0.6, 800),
-  spring('spatial', 0.8, 380),
-  spring('slow-spatial', 0.8, 200),
-  spring('fast-effects', 1, 3800),
-  spring('effects', 1, 1600),
-].join('\n');
-
-const dark = scheme(true);
+const [standard, ...others] = Object.keys(ACCENTS);
 const css = `/* Generated by scripts/theme.mjs. Edit that file, then run npm run theme. */
 :root {
-  color-scheme: light;
-${scheme(false)}
-  --md-sys-shape-corner-extra-small: 4px;
-  --md-sys-shape-corner-small: 8px;
-  --md-sys-shape-corner-medium: 12px;
-  --md-sys-shape-corner-large: 16px;
-  --md-sys-shape-corner-large-increased: 20px;
-  --md-sys-shape-corner-extra-large: 28px;
-${motion}
+  color-scheme: light dark;
+${accentCss(standard)}
+${categories}
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-arrive: cubic-bezier(0.05, 0.7, 0.1, 1);
+${spring('fast', 0.9, 1400)}
+${spring('sheet', 0.9, 700)}
 }
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 
-:root[data-theme='dark'] {
-  color-scheme: dark;
-${dark}
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-${dark.replace(/^/gm, '  ')}
-  }
+${others.map(a => `:root[data-accent='${a}'], [data-accent-sample='${a}'] {\n${accentCss(a)}\n}`).join('\n')}
+[data-accent-sample='${standard}'] {
+${accentCss(standard)}
 }
 `;
 writeFileSync(new URL('../src/ui/tokens.css', import.meta.url), css);
