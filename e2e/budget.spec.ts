@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { assign, category, go, log, open, ready, rows, setUp } from './app';
 
@@ -87,11 +87,15 @@ test('someone who only logs is not told off for having no plan', async ({ page }
   await expect(page.locator('.available-over')).toHaveCount(0);
 });
 
+/** A monthly bill added after the 28th is due at the end of the month, not today. */
+const everyYear = (page: Page) => page.getByLabel('Repeats').selectOption({ label: 'Every year' });
+
 test('a bill sets money aside, and typing its name pays it', async ({ page }) => {
   await setUp(page);
   await go(page, 'Bills');
   await page.getByRole('button', { name: 'Add a bill' }).last().click();
   await page.getByLabel('Name').fill('Netflix');
+  await everyYear(page);
   await page.getByLabel('Amount', { exact: true }).fill('499');
   await page.getByLabel('Category').selectOption({ label: 'Entertainment' });
   await expect(page.getByRole('switch', { name: /Set money aside/ })).toBeChecked();
@@ -114,6 +118,7 @@ test('paying and undoing a bill', async ({ page }) => {
   await go(page, 'Bills');
   await page.getByRole('button', { name: 'Add a bill' }).last().click();
   await page.getByLabel('Name').fill('Rent');
+  await everyYear(page);
   await page.getByLabel('Amount', { exact: true }).fill('18000');
   await page.getByLabel('Category').selectOption({ label: 'Rent' });
   await page.getByRole('button', { name: 'Add bill', exact: true }).click();
