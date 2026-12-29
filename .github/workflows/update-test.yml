@@ -1,12 +1,16 @@
 # Installs an old version, lets it update itself to a newer one, and checks that
-# the entries in it are still there. Runs when a pull request changes that part.
+# the entries in it are still there. It takes about 25 minutes of the account's
+# GitHub Actions time, so it runs only when a pull request changes these files.
 name: Update test
 
 on:
   pull_request:
     paths:
-      - android/**
-      - desktop/**
+      - android/app/build.gradle
+      - android/app/src/main/AndroidManifest.xml
+      - android/app/src/main/java/**
+      - desktop/*.cjs
+      - desktop/package.json
       - src/ui/Updates.tsx
       - src/ui/updater.ts
       - scripts/android-feed.mjs
