@@ -1,0 +1,53 @@
+{
+  "name": "spendwell-desktop",
+  "productName": "Spendwell",
+  "version": "1.0.0",
+  "description": "A budget you keep by saying what you spent.",
+  "author": "Spendwell",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "node build.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.spendwell",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "icon.png",
+      {
+        "from": "../dist",
+        "to": "app",
+        "filter": [
+          "**/*",
+          "!sw.js",
+          "!workbox-*.js",
+          "!registerSW.js"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "en-GB",
+      "en-US"
+    ],
+    "win": {
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    }
+  }
+}
