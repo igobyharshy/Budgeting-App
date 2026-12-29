@@ -56,9 +56,10 @@ function explain() {
   console.log(adb('logcat', '-d', '-b', 'crash').slice(-4000));
   console.log(adb('logcat', '-d', '-s', 'AppUpdate', 'PackageInstaller', 'PackageInstallerSession', 'Capacitor', 'Capacitor/Console', 'chromium', 'cr_*').slice(-8000));
 }
-async function find(pattern, seconds = 60) {
+let nodes = [];
+/** Waits for something to show, or gives nothing back. */
+async function look(pattern, seconds) {
   const end = Date.now() + seconds * 1000;
-  let nodes = [];
   while (Date.now() < end) {
     nodes = screen();
     const found = nodes.filter(n => (typeof pattern === 'function' ? pattern(n) : pattern.test(n.text))).at(-1);
@@ -68,6 +69,10 @@ async function find(pattern, seconds = 60) {
     if (wait) shell(`input tap ${Math.round(wait.x)} ${Math.round(wait.y)}`);
     await sleep(1000);
   }
+}
+async function find(pattern, seconds = 60) {
+  const found = await look(pattern, seconds);
+  if (found) return found;
   console.log(nodes.map(n => n.text).filter(Boolean));
   explain();
   throw new Error(`Not on the screen: ${pattern}`);
@@ -98,12 +103,20 @@ async function test() {
 
   step('Install 0.0.1 and log something');
   adb('install', '-r', path.join(FEED, '0.0.1', 'spendwell.apk'));
+  // The emulator's home screen can hang while it starts, and the message about it takes away what is typed.
+  // Android reads the setting when the look of the phone changes.
+  shell('settings put global hide_error_dialogs 1; cmd uimode night yes; cmd uimode night no');
   // A phone that has just started brings its home screen to the front once more.
   await sleep(20_000);
   start();
   await tap(/Just start logging/, 120);
-  await tap(n => n.kind === 'android.widget.EditText');
-  shell('input text "coffee%s180%scash"');
+  for (let i = 0; i < 4; i++) {
+    await tap(n => n.kind === 'android.widget.EditText');
+    // Clears what an earlier try left there.
+    if (i) shell(`input keyevent KEYCODE_MOVE_END ${'KEYCODE_DEL '.repeat(30)}`);
+    shell('input text "coffee%s180%scash"');
+    if (await look(/^Log ₹/, 20)) break;
+  }
   await tap(/^Log ₹/);
   shell('input keyevent KEYCODE_BACK');
   await find(/Coffee/);
