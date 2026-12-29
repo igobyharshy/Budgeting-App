@@ -63,6 +63,11 @@ async function find(pattern, seconds = 60) {
     nodes = screen();
     const found = nodes.filter(n => (typeof pattern === 'function' ? pattern(n) : pattern.test(n.text))).at(-1);
     if (found) return found;
+    // A slow emulator reports that its own apps hang, on top of Spendwell. Spendwell itself must never hang.
+    if (nodes.some(n => /isn.t responding/.test(n.text) && !/Spendwell/.test(n.text))) {
+      const wait = nodes.find(n => n.text === 'Wait');
+      if (wait) shell(`input tap ${Math.round(wait.x)} ${Math.round(wait.y)}`);
+    }
     await sleep(1000);
   }
   console.log(nodes.map(n => n.text).filter(Boolean));
